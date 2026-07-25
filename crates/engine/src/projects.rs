@@ -40,9 +40,9 @@ impl Engine {
     }
 
     pub fn list_projects(&self) -> Result<Vec<Project>, StoreError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, name, description, created_at FROM projects ORDER BY created_at DESC",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, description, created_at FROM projects ORDER BY name ASC")?;
         let rows = stmt.query_map([], |row| {
             Ok(Project {
                 id: row.get(0)?,
