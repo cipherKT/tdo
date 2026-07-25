@@ -77,7 +77,7 @@ impl Engine {
         let project = self.get_project_by_name(project_name)?;
         let mut stmt = self.conn.prepare(
             "SELECT id, project_id, name, description, priority, due_date, recurrence, done, created_at
-             FROM tasks WHERE project_id = ?1 ORDER BY due_date ASC NULLS LAST",
+             FROM tasks WHERE project_id = ?1 ORDER BY done ASC, due_date ASC NULLS LAST",
         )?;
         let rows = stmt.query_map([project.id], |row| {
             Ok(Task {
