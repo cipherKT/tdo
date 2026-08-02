@@ -111,7 +111,7 @@ impl Engine {
         self.get_project_by_name(updated_name).map(Some)
     }
 
-    pub(crate) fn get_project_by_name(&self, name: &str) -> Result<Project, StoreError> {
+    pub fn get_project_by_name(&self, name: &str) -> Result<Project, StoreError> {
         let result = self.conn.query_row(
             "SELECT id, name, description, created_at FROM projects WHERE name = ?1",
             [name],

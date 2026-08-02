@@ -63,58 +63,6 @@ pub(super) fn render_analytics(frame: &mut Frame, state: &AppState, area: Rect) 
                 .add_modifier(Modifier::BOLD),
         ),
     ]));
-    lines.push(Line::from(""));
-
-    // Section for task distribution
-    lines.push(Line::from(vec![Span::styled(
-        "TASKS PER PROJECT",
-        Style::default()
-            .fg(state.theme.label)
-            .add_modifier(Modifier::DIM),
-    )]));
-
-    if state.projects_task_counts.is_empty() {
-        lines.push(Line::from(vec![Span::styled(
-            "No projects found.",
-            Style::default().fg(state.theme.label),
-        )]));
-    } else {
-        let max_count = state
-            .projects_task_counts
-            .iter()
-            .map(|(_, c)| *c)
-            .max()
-            .unwrap_or(0);
-
-        for (name, count) in &state.projects_task_counts {
-            // Allocate 12 columns for project name, truncated if needed
-            let name_label = if name.len() > 12 {
-                format!("{}…", &name[0..11])
-            } else {
-                format!("{:<12}", name)
-            };
-
-            let bar_chars = if max_count > 0 && *count > 0 {
-                // Determine bar size (leave room for name and count/padding)
-                let max_bar_width = (inner.width as usize).saturating_sub(20).max(4);
-                let bar_len =
-                    ((*count as f64 / max_count as f64) * max_bar_width as f64).round() as usize;
-                "█".repeat(bar_len.max(1))
-            } else {
-                String::new()
-            };
-
-            lines.push(Line::from(vec![
-                Span::styled(name_label, Style::default().fg(state.theme.primary_accent)),
-                Span::styled(" ", Style::default()),
-                Span::styled(bar_chars, Style::default().fg(state.theme.secondary_accent)),
-                Span::styled(
-                    format!(" ({})", count),
-                    Style::default().fg(state.theme.label),
-                ),
-            ]));
-        }
-    }
 
     let paragraph = Paragraph::new(lines).wrap(Wrap { trim: true });
     frame.render_widget(paragraph, inner);

@@ -547,4 +547,242 @@ mod tests {
         let pending_count = tasks.iter().filter(|tk| !tk.done).count();
         assert_eq!(pending_count, 1);
     }
+
+    #[test]
+    fn test_copy_task_to_project() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("src_proj", "source").unwrap();
+        engine.create_project("dest_proj", "destination").unwrap();
+
+        let today = chrono::Utc::now();
+
+        // Create a task with all the trimmings.
+        let task = engine
+            .create_task(
+                "src_proj",
+                "task1",
+                "description",
+                1,
+                Some(today),
+                Some("weekly".to_string()),
+            )
+            .unwrap();
+
+        // Add tags.
+        engine
+            .add_tags_to_task("src_proj", "task1", &["tag1", "tag2"])
+            .unwrap();
+
+        // Add subtasks.
+        engine
+            .create_subtask("src_proj", "task1", "sub1", Some(today))
+            .unwrap();
+        engine
+            .create_subtask("src_proj", "task1", "sub2", None)
+            .unwrap();
+
+        // Mark one subtask done to verify copy resets it.
+        engine
+            .toggle_subtask_done("src_proj", "task1", "sub1")
+            .unwrap();
+
+        // Copy to dest_proj.
+        let copied = engine.copy_task_to_project(task.id, "dest_proj").unwrap();
+        assert_eq!(copied.name, "task1");
+        assert_eq!(copied.description, "description");
+        assert_eq!(copied.priority, 1);
+        assert_eq!(copied.due_date, Some(today));
+        assert_eq!(copied.recurrence, Some("weekly".to_string()));
+        assert!(!copied.done);
+        assert_ne!(copied.id, task.id); // Different ID.
+
+        // Original task is untouched.
+        let original = engine.list_tasks("src_proj").unwrap();
+        assert_eq!(original.len(), 1);
+        assert_eq!(original[0].name, "task1");
+
+        // Destination has the copy.
+        let dest_tasks = engine.list_tasks("dest_proj").unwrap();
+        assert_eq!(dest_tasks.len(), 1);
+        assert_eq!(dest_tasks[0].name, "task1");
+
+        // Tags copied.
+        let tags = engine.get_tags_for_task_by_id(copied.id).unwrap();
+        let mut tag_names: Vec<String> = tags.into_iter().map(|t| t.name).collect();
+        tag_names.sort();
+        assert_eq!(tag_names, vec!["tag1".to_string(), "tag2".to_string()]);
+
+        // Subtasks copied, all as done = false.
+        let subtasks = engine.get_subtasks_for_task(copied.id).unwrap();
+        assert_eq!(subtasks.len(), 2);
+        assert_eq!(subtasks[0].name, "sub1");
+        assert!(!subtasks[0].done); // Reset to false even though source was done.
+        assert_eq!(subtasks[0].due_date, Some(today));
+        assert_eq!(subtasks[1].name, "sub2");
+        assert!(!subtasks[1].done);
+        assert_eq!(subtasks[1].due_date, None);
+    }
+
+    #[test]
+    fn test_copy_task_name_collision() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("src", "source").unwrap();
+        engine.create_project("dest", "destination").unwrap();
+
+        let task = engine
+            .create_task("src", "task1", "desc", 1, None, None)
+            .unwrap();
+
+        // Create a task with the same name in dest.
+        engine
+            .create_task("dest", "task1", "other", 2, None, None)
+            .unwrap();
+
+        // Copy should fail with TaskNameTaken.
+        let err = engine.copy_task_to_project(task.id, "dest").unwrap_err();
+        assert!(matches!(err, StoreError::TaskNameTaken(_)));
+    }
+
+    #[test]
+    fn test_copy_task_to_nonexistent_project() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("src", "source").unwrap();
+
+        let task = engine
+            .create_task("src", "task1", "desc", 1, None, None)
+            .unwrap();
+
+        let err = engine
+            .copy_task_to_project(task.id, "nonexistent")
+            .unwrap_err();
+        assert!(matches!(err, StoreError::NotFound(_)));
+    }
+
+    #[test]
+    fn test_move_task_to_project() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("src_proj", "source").unwrap();
+        engine.create_project("dest_proj", "destination").unwrap();
+
+        let today = chrono::Utc::now();
+
+        let task = engine
+            .create_task(
+                "src_proj",
+                "task1",
+                "description",
+                2,
+                Some(today),
+                Some("daily".to_string()),
+            )
+            .unwrap();
+        let task_id = task.id;
+
+        // Add tags and subtasks.
+        engine
+            .add_tags_to_task("src_proj", "task1", &["mtag"])
+            .unwrap();
+        engine
+            .create_subtask("src_proj", "task1", "msub", None)
+            .unwrap();
+
+        // Move.
+        let moved = engine.move_task_to_project(task_id, "dest_proj").unwrap();
+        assert_eq!(moved.id, task_id); // Same ID preserved.
+        assert_eq!(moved.name, "task1");
+        assert_eq!(moved.description, "description");
+        assert_eq!(moved.priority, 2);
+        assert_eq!(moved.due_date, Some(today));
+        assert_eq!(moved.recurrence, Some("daily".to_string()));
+
+        // Source project is now empty.
+        let src_tasks = engine.list_tasks("src_proj").unwrap();
+        assert_eq!(src_tasks.len(), 0);
+
+        // Destination has the task.
+        let dest_tasks = engine.list_tasks("dest_proj").unwrap();
+        assert_eq!(dest_tasks.len(), 1);
+        assert_eq!(dest_tasks[0].id, task_id);
+
+        // Tags preserved.
+        let tags = engine.get_tags_for_task_by_id(task_id).unwrap();
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0].name, "mtag");
+
+        // Subtasks preserved.
+        let subtasks = engine.get_subtasks_for_task(task_id).unwrap();
+        assert_eq!(subtasks.len(), 1);
+        assert_eq!(subtasks[0].name, "msub");
+    }
+
+    #[test]
+    fn test_move_task_name_collision() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("src", "source").unwrap();
+        engine.create_project("dest", "destination").unwrap();
+
+        let task = engine
+            .create_task("src", "task1", "desc", 1, None, None)
+            .unwrap();
+
+        // Create a task with the same name in dest.
+        engine
+            .create_task("dest", "task1", "other", 2, None, None)
+            .unwrap();
+
+        // Move should fail with TaskNameTaken.
+        let err = engine.move_task_to_project(task.id, "dest").unwrap_err();
+        assert!(matches!(err, StoreError::TaskNameTaken(_)));
+
+        // Source task should remain untouched.
+        let src_tasks = engine.list_tasks("src").unwrap();
+        assert_eq!(src_tasks.len(), 1);
+        assert_eq!(src_tasks[0].name, "task1");
+    }
+
+    #[test]
+    fn test_move_task_to_nonexistent_project() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("src", "source").unwrap();
+
+        let task = engine
+            .create_task("src", "task1", "desc", 1, None, None)
+            .unwrap();
+
+        let err = engine
+            .move_task_to_project(task.id, "nonexistent")
+            .unwrap_err();
+        assert!(matches!(err, StoreError::NotFound(_)));
+    }
+
+    #[test]
+    fn test_copy_task_to_same_project() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "source").unwrap();
+
+        let task = engine
+            .create_task("proj", "task1", "desc", 1, None, None)
+            .unwrap();
+
+        let err = engine.copy_task_to_project(task.id, "proj").unwrap_err();
+        assert!(matches!(err, StoreError::CopyToSameProject(_)));
+
+        // No duplicate task was created.
+        assert_eq!(engine.list_tasks("proj").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_move_task_to_same_project_is_noop() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "source").unwrap();
+
+        let task = engine
+            .create_task("proj", "task1", "desc", 1, None, None)
+            .unwrap();
+
+        let moved = engine.move_task_to_project(task.id, "proj").unwrap();
+        assert_eq!(moved.id, task.id);
+        assert_eq!(moved.name, "task1");
+        assert_eq!(engine.list_tasks("proj").unwrap().len(), 1);
+    }
 }

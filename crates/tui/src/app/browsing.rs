@@ -193,7 +193,11 @@ pub(super) fn handle_browsing(
                         } => {
                             let due_str = subtask
                                 .due_date
-                                .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
+                                .map(|d| {
+                                    d.with_timezone(&chrono::Local)
+                                        .format("%Y-%m-%d")
+                                        .to_string()
+                                })
                                 .unwrap_or_default();
                             let prefill = vec![subtask.name.clone(), due_str];
                             state.mode = AppMode::MultiStepForm {
@@ -245,6 +249,14 @@ pub(super) fn handle_browsing(
                         save_confirm_selected: 0,
                     };
                 }
+            }
+        }
+        KeyCode::Char(':') => {
+            if let AppContext::Project { .. } = &state.context {
+                state.mode = AppMode::Command {
+                    buffer: String::new(),
+                    completion: None,
+                };
             }
         }
         _ => {}

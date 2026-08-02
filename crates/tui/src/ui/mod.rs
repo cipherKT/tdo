@@ -35,7 +35,7 @@ pub fn render(frame: &mut Frame, state: &AppState) {
 
     let right_panes = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
         .split(middle[2]);
 
     header::render_header(frame, state, outer[0]);

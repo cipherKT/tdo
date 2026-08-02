@@ -6,6 +6,7 @@ pub enum StoreError {
     TaskNameTaken(String),
     SubtaskNameTaken(String),
     PendingSubtasks(String),
+    CopyToSameProject(String),
     NotFound(String),
     InvalidDueDate(String),
     InvalidRecurrence(String),
@@ -30,6 +31,9 @@ impl fmt::Display for StoreError {
                     "cannot complete task '{}' because it has pending subtasks",
                     name
                 )
+            }
+            StoreError::CopyToSameProject(name) => {
+                write!(f, "cannot copy task '{}' to its current project", name)
             }
             StoreError::NotFound(name) => {
                 write!(f, "no project, task or subtask named '{}' was found", name)

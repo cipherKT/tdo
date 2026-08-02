@@ -466,4 +466,103 @@ impl Engine {
         let tasks = rows.collect::<Result<Vec<_>, _>>()?;
         Ok(tasks)
     }
+
+    /// Deep-copy a task (by ID) into another project, duplicating subtasks and tags.
+    /// The copied task and all its subtasks are created with `done = false`.
+    /// Returns the newly created task in the destination project.
+    pub fn copy_task_to_project(
+        &self,
+        task_id: i64,
+        dest_project_name: &str,
+    ) -> Result<Task, StoreError> {
+        let source_task = self.get_task_by_id(task_id)?;
+        let dest_project = self.get_project_by_name(dest_project_name)?;
+
+        if dest_project.id == source_task.project_id {
+            return Err(StoreError::CopyToSameProject(source_task.name.clone()));
+        }
+
+        // Wrap the whole copy in a transaction so a mid-way failure doesn't
+        // leave a half-populated task behind.
+        let tx = self.conn.unchecked_transaction()?;
+
+        // Insert new task into destination project.
+        let result = tx.execute(
+            "INSERT INTO tasks (project_id, name, description, priority, due_date, recurrence, done)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, FALSE)",
+            (
+                dest_project.id,
+                &source_task.name,
+                &source_task.description,
+                source_task.priority,
+                source_task.due_date,
+                &source_task.recurrence,
+            ),
+        );
+
+        match result {
+            Ok(_) => {}
+            Err(rusqlite::Error::SqliteFailure(err, _))
+                if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                return Err(StoreError::TaskNameTaken(source_task.name.clone()));
+            }
+            Err(e) => return Err(StoreError::Db(e)),
+        }
+
+        let new_task_id = tx.last_insert_rowid();
+
+        // Copy tags.
+        let tags = self.get_tags_for_task_by_id(task_id)?;
+        for tag in tags {
+            tx.execute(
+                "INSERT OR IGNORE INTO task_tags (task_id, tag_id) VALUES (?, ?)",
+                (new_task_id, tag.id),
+            )?;
+        }
+
+        // Copy subtasks (all as done = false).
+        let subtasks = self.get_subtasks_for_task(task_id)?;
+        for sub in subtasks {
+            tx.execute(
+                "INSERT INTO subtasks (task_id, name, due_date, done) VALUES (?1, ?2, ?3, FALSE)",
+                (new_task_id, &sub.name, sub.due_date),
+            )?;
+        }
+
+        let task = self.get_task_by_id(new_task_id)?;
+        tx.commit()?;
+        Ok(task)
+    }
+
+    /// Move a task (by ID) to another project by updating its `project_id`.
+    /// The task keeps its ID, subtasks, tags, and all other metadata.
+    /// Returns the updated task.
+    pub fn move_task_to_project(
+        &self,
+        task_id: i64,
+        dest_project_name: &str,
+    ) -> Result<Task, StoreError> {
+        let task = self.get_task_by_id(task_id)?;
+        let dest_project = self.get_project_by_name(dest_project_name)?;
+
+        // Check for name collision in the destination project (pending tasks
+        // only), excluding the task itself so moving within the same project
+        // is a harmless no-op.
+        let collision: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM tasks WHERE name = ?1 AND project_id = ?2 AND done = FALSE AND id != ?3",
+            (&task.name, dest_project.id, task_id),
+            |row| row.get(0),
+        )?;
+        if collision > 0 {
+            return Err(StoreError::TaskNameTaken(task.name.clone()));
+        }
+
+        self.conn.execute(
+            "UPDATE tasks SET project_id = ?1 WHERE id = ?2",
+            (dest_project.id, task_id),
+        )?;
+
+        self.get_task_by_id(task_id)
+    }
 }

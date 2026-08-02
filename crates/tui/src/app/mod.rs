@@ -2,6 +2,7 @@ use chrono::Datelike;
 use engine::Engine;
 
 mod browsing;
+pub(crate) mod command;
 mod confirm;
 pub(crate) mod date_parser;
 mod form;
@@ -60,6 +61,17 @@ pub enum FormKind {
     },
 }
 
+/// In-progress `:cp` / `:mv` tab-completion state.
+#[derive(Clone)]
+pub struct CommandCompletion {
+    /// Command (`cp` or `mv`) the matches were computed for.
+    pub cmd: String,
+    /// All project names matching the typed prefix (excluding current project).
+    pub matches: Vec<String>,
+    /// Currently selected index into `matches`.
+    pub idx: usize,
+}
+
 pub enum AppMode {
     Browsing,
     Search {
@@ -79,6 +91,10 @@ pub enum AppMode {
     ConfirmPrompt {
         message: String,
         target_name: String,
+    },
+    Command {
+        buffer: String,
+        completion: Option<CommandCompletion>,
     },
 }
 
@@ -102,13 +118,14 @@ pub struct AppState {
     pub stats: engine::Stats,
     pub project_stats: engine::Stats,
     pub selected_item_tags: Vec<String>,
-    pub projects_task_counts: Vec<(String, i64)>,
     pub pending_today: Vec<engine::NextTask>,
     pub theme: crate::theme::Theme,
     /// Which right-column pane has focus.
     pub right_pane: RightPane,
     /// Calendar widget state.
     pub calendar: CalendarState,
+    /// Temporary status message shown in the hint bar (clears on next keypress).
+    pub status_message: Option<String>,
 }
 
 impl AppState {
@@ -149,12 +166,6 @@ impl AppState {
             Vec::new()
         };
 
-        let mut projects_task_counts = Vec::new();
-        for proj in &projects {
-            let stats = engine.project_stats(&proj.name)?;
-            projects_task_counts.push((proj.name.clone(), stats.total));
-        }
-
         let pending_today = engine.list_pending_today_tasks()?;
 
         // Initialise calendar to the current local month, cursor on today.
@@ -184,23 +195,17 @@ impl AppState {
             stats: engine.global_stats()?,
             project_stats,
             selected_item_tags,
-            projects_task_counts,
             pending_today,
             theme: crate::theme::Theme::load(),
             right_pane: RightPane::PendingToday,
             calendar: cal,
+            status_message: None,
         })
     }
 }
 
 pub fn update_stats(state: &mut AppState, engine: &Engine) -> anyhow::Result<()> {
     state.stats = engine.global_stats()?;
-    let mut projects_task_counts = Vec::new();
-    for proj in &state.projects {
-        let stats = engine.project_stats(&proj.name)?;
-        projects_task_counts.push((proj.name.clone(), stats.total));
-    }
-    state.projects_task_counts = projects_task_counts;
     state.pending_today = engine.list_pending_today_tasks()?;
 
     let context = state.context.clone();
@@ -360,6 +365,11 @@ pub fn handle_key(
 
     state.theme = crate::theme::Theme::load();
 
+    // Clear any status message on the first keypress after it was shown.
+    if matches!(state.mode, AppMode::Browsing) && state.status_message.is_some() {
+        state.status_message = None;
+    }
+
     if matches!(state.mode, AppMode::Browsing) && key.code == KeyCode::Char('q') {
         return Ok(true);
     }
@@ -369,6 +379,7 @@ pub fn handle_key(
         AppMode::Search { .. } => search::handle_search(state, key, engine)?,
         AppMode::MultiStepForm { .. } => form::handle_form(state, key, engine)?,
         AppMode::ConfirmPrompt { .. } => confirm::handle_confirm(state, key, engine)?,
+        AppMode::Command { .. } => command::handle_command(state, key, engine)?,
     }
 
     update_stats(state, engine)?;
