@@ -10,6 +10,8 @@ pub enum StoreError {
     NotFound(String),
     InvalidDueDate(String),
     InvalidRecurrence(String),
+    RestoreProjectConflict(String),
+    RestoreTaskConflict(String),
     Db(rusqlite::Error),
 }
 
@@ -40,6 +42,16 @@ impl fmt::Display for StoreError {
             }
             StoreError::InvalidDueDate(msg) => write!(f, "invalid due date: {}", msg),
             StoreError::InvalidRecurrence(msg) => write!(f, "invalid recurrence: {}", msg),
+            StoreError::RestoreProjectConflict(name) => write!(
+                f,
+                "cannot restore: a project named '{}' already exists",
+                name
+            ),
+            StoreError::RestoreTaskConflict(name) => write!(
+                f,
+                "cannot restore: a task named '{}' already exists in this project",
+                name
+            ),
             StoreError::Db(e) => write!(f, "database error: {}", e),
         }
     }

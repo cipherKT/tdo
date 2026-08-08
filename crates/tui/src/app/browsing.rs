@@ -252,12 +252,10 @@ pub(super) fn handle_browsing(
             }
         }
         KeyCode::Char(':') => {
-            if let AppContext::Project { .. } = &state.context {
-                state.mode = AppMode::Command {
-                    buffer: String::new(),
-                    completion: None,
-                };
-            }
+            state.mode = AppMode::Command {
+                buffer: String::new(),
+                completion: None,
+            };
         }
         _ => {}
     }

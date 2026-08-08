@@ -25,7 +25,7 @@ impl Engine {
 
     pub fn get_project_by_id(&self, id: i64) -> Result<Project, StoreError> {
         let project = self.conn.query_row(
-            "SELECT id, name, description, created_at FROM projects where id = ?1",
+            "SELECT id, name, description, created_at, deleted_at FROM projects where id = ?1",
             [id],
             |row| {
                 Ok(Project {
@@ -33,6 +33,7 @@ impl Engine {
                     name: row.get(1)?,
                     description: row.get(2)?,
                     created_at: row.get(3)?,
+                    deleted_at: row.get(4)?,
                 })
             },
         )?;
@@ -42,13 +43,14 @@ impl Engine {
     pub fn list_projects(&self) -> Result<Vec<Project>, StoreError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, name, description, created_at FROM projects ORDER BY name ASC")?;
+            .prepare("SELECT id, name, description, created_at, deleted_at FROM projects WHERE deleted_at IS NULL ORDER BY name ASC")?;
         let rows = stmt.query_map([], |row| {
             Ok(Project {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 description: row.get(2)?,
                 created_at: row.get(3)?,
+                deleted_at: row.get(4)?,
             })
         })?;
         let projects: Vec<Project> = rows.collect::<Result<Vec<_>, _>>()?;
@@ -56,9 +58,10 @@ impl Engine {
     }
 
     pub fn delete_project(&self, name: &str) -> Result<bool, StoreError> {
-        let result = self
-            .conn
-            .execute("DELETE FROM projects where name = ?1", [name])?;
+        let result = self.conn.execute(
+            "UPDATE projects SET deleted_at = ?1 WHERE name = ?2 AND deleted_at IS NULL",
+            rusqlite::params![chrono::Utc::now(), name],
+        )?;
         Ok(result > 0)
     }
 
@@ -113,7 +116,7 @@ impl Engine {
 
     pub fn get_project_by_name(&self, name: &str) -> Result<Project, StoreError> {
         let result = self.conn.query_row(
-            "SELECT id, name, description, created_at FROM projects WHERE name = ?1",
+            "SELECT id, name, description, created_at, deleted_at FROM projects WHERE name = ?1 AND deleted_at IS NULL",
             [name],
             |row| {
                 Ok(Project {
@@ -121,6 +124,7 @@ impl Engine {
                     name: row.get(1)?,
                     description: row.get(2)?,
                     created_at: row.get(3)?,
+                    deleted_at: row.get(4)?,
                 })
             },
         );
@@ -136,10 +140,56 @@ impl Engine {
     pub fn project_names(&self) -> Result<Vec<String>, StoreError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT name FROM projects ORDER BY name ASC")?;
+            .prepare("SELECT name FROM projects WHERE deleted_at IS NULL ORDER BY name ASC")?;
         let names = stmt
             .query_map([], |row| row.get(0))?
             .collect::<Result<Vec<String>, _>>()?;
         Ok(names)
+    }
+
+    pub fn list_deleted_projects(&self) -> Result<Vec<crate::models::DeletedItem>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, deleted_at FROM projects WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC"
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(crate::models::DeletedItem::Project {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                deleted_at: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn restore_project(&self, id: i64) -> Result<(), StoreError> {
+        let (name,): (String,) = self
+            .conn
+            .query_row(
+                "SELECT name FROM projects WHERE id = ?1 AND deleted_at IS NOT NULL",
+                [id],
+                |row| Ok((row.get(0)?,)),
+            )
+            .map_err(|_| StoreError::NotFound(format!("deleted project id={}", id)))?;
+
+        let collision: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM projects WHERE name = ?1 AND deleted_at IS NULL AND id != ?2",
+            rusqlite::params![&name, id],
+            |row| row.get(0),
+        )?;
+        if collision > 0 {
+            return Err(StoreError::RestoreProjectConflict(name));
+        }
+
+        self.conn
+            .execute("UPDATE projects SET deleted_at = NULL WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn purge_project(&self, id: i64) -> Result<bool, StoreError> {
+        let result = self.conn.execute(
+            "DELETE FROM projects WHERE id = ?1 AND deleted_at IS NOT NULL",
+            [id],
+        )?;
+        Ok(result > 0)
     }
 }

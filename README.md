@@ -6,7 +6,7 @@ A terminal-native project and task manager built for Omarchy/Hyprland. Keyboard-
 
 - **Project and task management** — organize work into projects, each with tasks carrying priority, due dates, and tags
 - **Lightweight checklists (Subtasks)** — add subtasks under tasks with strict completion invariants (parent task cannot be finished while subtasks are pending; adding/marking a subtask undone automatically reopens the parent task)
-- **Fuzzy search** — press `/` to search and navigate, or create new projects/tasks when no match is found
+- **Soft delete & recovery** — deleting a project or task moves it to a trash view (`:restore`) where it can be brought back or permanently purged
 - **Vim-style keybindings** — `j`/`k` to navigate, `i` to edit, `d` to delete, `space` to toggle done
 - **Smart date parsing** — use natural shortcuts (`today`, `tomorrow`, `mon`), relative offsets (`+3`, `+1w`, `+1m`), or day-of-month (`15`) with instant normalization
 - **Stats pane** — live task counts with proportional bars and a per-project breakdown
@@ -69,9 +69,10 @@ Reload waybar after saving.
 | `esc` | Go back to home / project selection |
 | `/` | Fuzzy search — navigate or create |
 | `i` | Edit selected project, task, or subtask |
-| `d` | Delete selected task or subtask (with confirmation) |
+| `d` | Delete selected task or subtask (with confirmation) — soft delete, recoverable via `:restore` |
 | `space` | Toggle task or subtask done/pending |
 | `s` | Add subtask under selected task |
+| `:` | Open command mode (`cp` / `mv` / `restore`) |
 | `q` | Quit |
 
 ### Search mode (`/`)
@@ -97,6 +98,24 @@ Reload waybar after saving.
 | `j`/`k` / `Down`/`Up` | Toggle between "Save" and "Keep editing" |
 | `enter` | Confirm chosen option |
 | `esc` | Close confirmation popup (equivalent to "Keep editing") |
+
+### Command mode (`:`)
+| Key | Action |
+|-----|--------|
+| `cp <project>` | Copy the selected task (and its subtasks/tags) to another project |
+| `mv <project>` | Move the selected task to another project |
+| `restore` | Open the trash view to recover or permanently delete projects/tasks |
+| `tab` | Autocomplete the command name or destination project |
+
+### Restore view (`:restore`)
+| Key | Action |
+|-----|--------|
+| `j` / `k` | Move selection down / up |
+| `enter` | Restore the selected project or task |
+| `d` | Permanently delete the selected item (with confirmation) |
+| `esc` / `q` | Exit back to browsing |
+
+Restored items reappear immediately in the project/task lists — no restart needed.
 
 ### Smart Date Inputs
 

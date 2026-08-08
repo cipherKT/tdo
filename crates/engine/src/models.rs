@@ -6,6 +6,7 @@ pub struct Project {
     pub name: String,
     pub description: String,
     pub created_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +82,22 @@ pub struct Task {
     pub recurrence: Option<String>,
     pub done: bool,
     pub created_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone)]
+pub enum DeletedItem {
+    Project {
+        id: i64,
+        name: String,
+        deleted_at: DateTime<Utc>,
+    },
+    Task {
+        id: i64,
+        name: String,
+        project_name: String,
+        deleted_at: DateTime<Utc>,
+    },
 }
 
 #[derive(Debug, Clone, serde::Serialize)]

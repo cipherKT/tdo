@@ -77,6 +77,67 @@ pub fn render(frame: &mut Frame, state: &AppState) {
             render_save_confirm_popup(frame, *save_confirm_selected, &state.theme);
         }
     }
+
+    if matches!(
+        state.mode,
+        AppMode::Restore | AppMode::RestorePurgeConfirm { .. }
+    ) {
+        render_restore_modal(frame, state);
+    }
+}
+
+/// Render the interactive restore ("trash") modal shown in `:restore` view.
+/// Lists soft-deleted projects and tasks as a flat, selection-highlighted list.
+fn render_restore_modal(frame: &mut Frame, state: &AppState) {
+    let theme = &state.theme;
+    let width = 64;
+    let height = 24;
+    let area = centered_rect_fixed(width, height, frame.area());
+
+    frame.render_widget(Clear, area);
+
+    let block = Block::default()
+        .title(" trash ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.primary_accent));
+
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let mut lines = Vec::new();
+
+    if state.restore_items.is_empty() {
+        lines.push(Line::from(vec![Span::styled(
+            "  No deleted items",
+            Style::default().fg(theme.label),
+        )]));
+    } else {
+        for (idx, item) in state.restore_items.iter().enumerate() {
+            let is_selected = idx == state.restore_selected;
+            let prefix = if is_selected { "▶ " } else { "  " };
+            let style = if is_selected {
+                Style::default()
+                    .fg(theme.highlight)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.label)
+            };
+
+            let text = match item {
+                engine::DeletedItem::Project { name, .. } => {
+                    format!("{}[project] {}", prefix, name)
+                }
+                engine::DeletedItem::Task {
+                    name, project_name, ..
+                } => format!("{}[task] {} > {}", prefix, project_name, name),
+            };
+
+            lines.push(Line::from(vec![Span::styled(text, style)]));
+        }
+    }
+
+    let paragraph = Paragraph::new(lines);
+    frame.render_widget(paragraph, inner);
 }
 
 fn render_save_confirm_popup(frame: &mut Frame, selected: usize, theme: &crate::theme::Theme) {
@@ -246,9 +307,11 @@ fn render_form_modal(
                 "[Insert]  Esc: accept  ·  Enter priority (1, 2, or 3)"
             }
             (crate::app::FormKind::CreateTask | crate::app::FormKind::ModifyTask { .. }, 4)
-            | (crate::app::FormKind::CreateSubtask { .. } | crate::app::FormKind::ModifySubtask { .. }, 1) => {
-                "[Insert]  Esc: accept  ·  e.g. today, tomorrow, +3, +1w, mon, 07-04, 15"
-            }
+            | (
+                crate::app::FormKind::CreateSubtask { .. }
+                | crate::app::FormKind::ModifySubtask { .. },
+                1,
+            ) => "[Insert]  Esc: accept  ·  e.g. today, tomorrow, +3, +1w, mon, 07-04, 15",
             (crate::app::FormKind::CreateTask | crate::app::FormKind::ModifyTask { .. }, 5) => {
                 "[Insert]  Esc: accept  ·  daily/d, weekly/w, biweekly, triweekly, monthly/m, bimonthly, yearly/y"
             }
