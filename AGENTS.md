@@ -25,6 +25,12 @@ cargo clippy             # no config — uses clippy defaults
 
 No CI, pre-commit hooks, or codegen scripts exist yet.
 
+## Git workflow
+
+- Never commit work directly on the `main` branch.
+- New features: create and work on a `feature/<featurename>` branch before merging.
+- Fixes/bug fixes: create and work on a `fix/<fixname>` branch before merging.
+
 ## Key details
 
 - **SQLite schema** is created via `PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;` then `CREATE TABLE IF NOT EXISTS ...` on every `Engine::open()`. There are no standalone migration files.
