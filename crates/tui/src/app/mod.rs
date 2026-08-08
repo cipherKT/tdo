@@ -6,6 +6,7 @@ pub(crate) mod command;
 mod confirm;
 pub(crate) mod date_parser;
 mod form;
+mod restore;
 mod search;
 
 /// Which pane on the right column currently has keyboard focus.
@@ -96,6 +97,11 @@ pub enum AppMode {
         buffer: String,
         completion: Option<CommandCompletion>,
     },
+    Restore,
+    RestorePurgeConfirm {
+        message: String,
+        target_name: String,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -126,6 +132,10 @@ pub struct AppState {
     pub calendar: CalendarState,
     /// Temporary status message shown in the hint bar (clears on next keypress).
     pub status_message: Option<String>,
+    /// Items available in the `:restore` view.
+    pub restore_items: Vec<engine::DeletedItem>,
+    /// Currently selected index in the restore view.
+    pub restore_selected: usize,
 }
 
 impl AppState {
@@ -200,6 +210,8 @@ impl AppState {
             right_pane: RightPane::PendingToday,
             calendar: cal,
             status_message: None,
+            restore_items: Vec::new(),
+            restore_selected: 0,
         })
     }
 }
@@ -380,6 +392,10 @@ pub fn handle_key(
         AppMode::MultiStepForm { .. } => form::handle_form(state, key, engine)?,
         AppMode::ConfirmPrompt { .. } => confirm::handle_confirm(state, key, engine)?,
         AppMode::Command { .. } => command::handle_command(state, key, engine)?,
+        AppMode::Restore => restore::handle_restore(state, key, engine)?,
+        AppMode::RestorePurgeConfirm { .. } => {
+            restore::handle_restore_purge_confirm(state, key, engine)?;
+        }
     }
 
     update_stats(state, engine)?;

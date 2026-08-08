@@ -11,7 +11,8 @@ use std::path::Path;
 
 pub use error::StoreError;
 pub use models::{
-    NextTask, Project, ProjectPatch, Recurrence, Stats, Subtask, SubtaskPatch, Tag, Task, TaskPatch,
+    DeletedItem, NextTask, Project, ProjectPatch, Recurrence, Stats, Subtask, SubtaskPatch, Tag,
+    Task, TaskPatch,
 };
 
 pub struct Engine {
@@ -32,7 +33,7 @@ impl Engine {
             "
             CREATE TABLE IF NOT EXISTS projects (
                 id INTEGER PRIMARY KEY,
-                name TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
                 description TEXT NOT NULL DEFAULT '',
                 created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
@@ -82,12 +83,41 @@ impl Engine {
             .execute("ALTER TABLE tasks ADD COLUMN recurrence TEXT", []);
         let _ = self
             .conn
+            .execute("ALTER TABLE projects ADD COLUMN deleted_at TIMESTAMP", []);
+        let _ = self
+            .conn
+            .execute("ALTER TABLE tasks ADD COLUMN deleted_at TIMESTAMP", []);
+        let _ = self
+            .conn
             .execute("DROP INDEX idx_tasks_name_per_project", []);
         self.conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_name_per_project ON tasks(name, project_id) WHERE done = FALSE",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name ON projects(name) WHERE deleted_at IS NULL",
+            [],
+        )?;
+        self.conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_name_per_project ON tasks(name, project_id) WHERE done = FALSE AND deleted_at IS NULL",
             [],
         )?;
         Ok(())
+    }
+
+    pub fn list_deleted_items(
+        &self,
+    ) -> rusqlite::Result<Vec<crate::models::DeletedItem>, StoreError> {
+        let mut items = self.list_deleted_projects()?;
+        items.extend(self.list_deleted_tasks()?);
+        items.sort_by(|a, b| {
+            let da = match a {
+                crate::models::DeletedItem::Project { deleted_at, .. } => deleted_at,
+                crate::models::DeletedItem::Task { deleted_at, .. } => deleted_at,
+            };
+            let db = match b {
+                crate::models::DeletedItem::Project { deleted_at, .. } => deleted_at,
+                crate::models::DeletedItem::Task { deleted_at, .. } => deleted_at,
+            };
+            db.cmp(da)
+        });
+        Ok(items)
     }
 }
 
@@ -244,7 +274,11 @@ mod tests {
         engine.create_project("proj1", "desc1").unwrap();
         engine.create_project("proj2", "desc2").unwrap();
 
-        let today = chrono::Utc::now();
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
         engine
             .create_task("proj1", "task1", "d", 1, Some(today), None)
             .unwrap();
@@ -273,7 +307,11 @@ mod tests {
         // 1. Initially, no tasks -> list_today_tasks() is empty
         assert!(engine.list_today_tasks().unwrap().is_empty());
 
-        let today = chrono::Utc::now();
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
         let yesterday = today - chrono::Days::new(1);
         let tomorrow = today + chrono::Days::new(1);
 
@@ -388,7 +426,11 @@ mod tests {
         let engine = Engine::open(":memory:").unwrap();
         engine.create_project("proj", "desc").unwrap();
 
-        let today = chrono::Utc::now();
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
         let tomorrow = today + chrono::Days::new(1);
         let yesterday = today - chrono::Days::new(1);
 
@@ -450,7 +492,11 @@ mod tests {
         let engine = Engine::open(":memory:").unwrap();
         engine.create_project("proj", "desc").unwrap();
 
-        let today = chrono::Utc::now();
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
         // Create a repetitive task (daily)
         let t = engine
             .create_task(
@@ -513,7 +559,11 @@ mod tests {
         let engine = Engine::open(":memory:").unwrap();
         engine.create_project("proj", "desc").unwrap();
 
-        let today = chrono::Utc::now();
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
         // Create a repetitive task (daily)
         let _t = engine
             .create_task(
@@ -554,7 +604,11 @@ mod tests {
         engine.create_project("src_proj", "source").unwrap();
         engine.create_project("dest_proj", "destination").unwrap();
 
-        let today = chrono::Utc::now();
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
 
         // Create a task with all the trimmings.
         let task = engine
@@ -664,7 +718,11 @@ mod tests {
         engine.create_project("src_proj", "source").unwrap();
         engine.create_project("dest_proj", "destination").unwrap();
 
-        let today = chrono::Utc::now();
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
 
         let task = engine
             .create_task(
@@ -784,5 +842,180 @@ mod tests {
         assert_eq!(moved.id, task.id);
         assert_eq!(moved.name, "task1");
         assert_eq!(engine.list_tasks("proj").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_soft_delete_project() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj1", "desc").unwrap();
+        engine
+            .create_task("proj1", "t1", "d", 1, None, None)
+            .unwrap();
+
+        assert!(engine.delete_project("proj1").unwrap());
+
+        assert_eq!(engine.list_projects().unwrap().len(), 0);
+        assert_eq!(engine.project_names().unwrap().len(), 0);
+
+        let deleted = engine.list_deleted_items().unwrap();
+        assert_eq!(deleted.len(), 1);
+        assert!(
+            matches!(&deleted[0], crate::models::DeletedItem::Project { name, .. } if name == "proj1")
+        );
+
+        engine.create_project("proj1", "new desc").unwrap();
+        assert_eq!(engine.list_projects().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_soft_delete_task() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+        engine
+            .create_task("proj", "t1", "d", 1, None, None)
+            .unwrap();
+
+        assert!(engine.delete_task("proj", "t1").unwrap());
+
+        assert_eq!(engine.list_tasks("proj").unwrap().len(), 0);
+
+        let deleted = engine.list_deleted_items().unwrap();
+        assert_eq!(deleted.len(), 1);
+        assert!(
+            matches!(&deleted[0], crate::models::DeletedItem::Task { name, .. } if name == "t1")
+        );
+
+        engine
+            .create_task("proj", "t1", "d", 2, None, None)
+            .unwrap();
+    }
+
+    #[test]
+    fn test_restore_project() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj1", "desc").unwrap();
+        engine
+            .create_task("proj1", "t1", "d", 1, None, None)
+            .unwrap();
+
+        let proj = engine.get_project_by_name("proj1").unwrap();
+        engine.delete_project("proj1").unwrap();
+
+        engine.restore_project(proj.id).unwrap();
+
+        assert_eq!(engine.list_projects().unwrap().len(), 1);
+        assert_eq!(engine.list_tasks("proj1").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_restore_project_name_conflict() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj1", "desc").unwrap();
+        let proj = engine.get_project_by_name("proj1").unwrap();
+        engine.delete_project("proj1").unwrap();
+
+        engine.create_project("proj1", "new desc").unwrap();
+
+        let err = engine.restore_project(proj.id).unwrap_err();
+        assert!(matches!(err, StoreError::RestoreProjectConflict(_)));
+    }
+
+    #[test]
+    fn test_restore_task() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+        let t = engine
+            .create_task("proj", "t1", "d", 1, None, None)
+            .unwrap();
+
+        engine.delete_task_by_id(t.id).unwrap();
+
+        engine.restore_task(t.id).unwrap();
+        assert_eq!(engine.list_tasks("proj").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_restore_task_name_conflict() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+        let t = engine
+            .create_task("proj", "t1", "d", 1, None, None)
+            .unwrap();
+        engine.delete_task_by_id(t.id).unwrap();
+
+        engine
+            .create_task("proj", "t1", "d", 2, None, None)
+            .unwrap();
+
+        let err = engine.restore_task(t.id).unwrap_err();
+        assert!(matches!(err, StoreError::RestoreTaskConflict(_)));
+    }
+
+    #[test]
+    fn test_purge_project() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj1", "desc").unwrap();
+        engine
+            .create_task("proj1", "t1", "d", 1, None, None)
+            .unwrap();
+        let proj = engine.get_project_by_name("proj1").unwrap();
+        engine.delete_project("proj1").unwrap();
+
+        assert!(engine.purge_project(proj.id).unwrap());
+
+        assert_eq!(engine.list_deleted_items().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn test_purge_task() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+        let t = engine
+            .create_task("proj", "t1", "d", 1, None, None)
+            .unwrap();
+        engine.delete_task_by_id(t.id).unwrap();
+
+        assert!(engine.purge_task(t.id).unwrap());
+        assert_eq!(engine.list_deleted_items().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn test_soft_delete_does_not_affect_stats() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+        engine
+            .create_task("proj", "t1", "d", 1, None, None)
+            .unwrap();
+        engine
+            .create_task("proj", "t2", "d", 2, None, None)
+            .unwrap();
+
+        let stats = engine.project_stats("proj").unwrap();
+        assert_eq!(stats.total, 2);
+
+        engine.delete_task("proj", "t1").unwrap();
+        let stats = engine.project_stats("proj").unwrap();
+        assert_eq!(stats.total, 1);
+
+        let g_stats = engine.global_stats().unwrap();
+        assert_eq!(g_stats.total, 1);
+    }
+
+    #[test]
+    fn test_deleted_project_tasks_not_in_deleted_tasks() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+        engine
+            .create_task("proj", "t1", "d", 1, None, None)
+            .unwrap();
+
+        engine.delete_project("proj").unwrap();
+
+        let deleted = engine.list_deleted_items().unwrap();
+        assert_eq!(deleted.len(), 1);
+        assert!(matches!(
+            &deleted[0],
+            crate::models::DeletedItem::Project { .. }
+        ));
     }
 }

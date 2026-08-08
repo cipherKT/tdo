@@ -17,8 +17,10 @@ pub(super) fn handle_command(
         KeyCode::Enter => {
             // Execute the command.
             execute_command(state, engine)?;
-            // Return to browsing after execution.
-            state.mode = AppMode::Browsing;
+            // Return to browsing after execution (unless we entered restore mode).
+            if !matches!(state.mode, AppMode::Restore) {
+                state.mode = AppMode::Browsing;
+            }
         }
         KeyCode::Backspace => {
             if let AppMode::Command {
@@ -49,6 +51,17 @@ pub(super) fn handle_command(
     Ok(())
 }
 
+/// Resolve a typed command prefix to the full command name, if it uniquely
+/// (or first) matches one of the known commands. Returns `None` when the
+/// prefix doesn't match anything.
+fn complete_command(prefix: &str) -> Option<String> {
+    const COMMANDS: [&str; 3] = ["cp", "mv", "restore"];
+    COMMANDS
+        .iter()
+        .find(|c| c.starts_with(prefix))
+        .map(|c| c.to_string())
+}
+
 /// Cycle through project name completions for the destination argument.
 /// The match list is computed once from the typed prefix and reused on
 /// subsequent `Tab` presses so cycling actually reaches every match.
@@ -62,6 +75,23 @@ fn cycle_completion(state: &mut AppState, engine: &Engine) {
 
     let trimmed = buffer.trim();
     let cmd = trimmed.split(' ').next().unwrap_or("");
+
+    // Command-name completion: a single token that is a prefix of a known
+    // command (e.g. "res" -> "restore", "c" -> "cp").
+    if !trimmed.contains(' ') {
+        if let Some(full) = complete_command(cmd) {
+            if completion.is_none() {
+                *completion = Some(CommandCompletion {
+                    cmd: full.clone(),
+                    matches: vec![full.clone()],
+                    idx: 0,
+                });
+            }
+            *buffer = full;
+        }
+        return;
+    }
+
     if cmd != "cp" && cmd != "mv" {
         return;
     }
@@ -124,6 +154,20 @@ fn execute_command(state: &mut AppState, engine: &Engine) -> anyhow::Result<()> 
 
     let parts: Vec<&str> = trimmed.splitn(2, ' ').collect();
     let cmd = parts[0];
+
+    // Handle :restore — no destination argument needed.
+    if cmd == "restore" {
+        let items = engine.list_deleted_items()?;
+        if items.is_empty() {
+            state.status_message = Some("No deleted items to restore".to_string());
+            return Ok(());
+        }
+        state.restore_items = items;
+        state.restore_selected = 0;
+        state.mode = AppMode::Restore;
+        return Ok(());
+    }
+
     let dest_project = if parts.len() == 2 {
         parts[1].trim()
     } else {
@@ -317,5 +361,51 @@ mod tests {
 
         handle_key(&mut state, make_key(KeyCode::Tab), &engine).unwrap();
         assert_buffer(&state, "cp alphal");
+    }
+
+    #[test]
+    fn test_command_name_completion_resolves_prefix() {
+        let engine = Engine::open(":memory:").unwrap();
+        let mut state = AppState::new(&engine).unwrap();
+        enter_command_mode(&mut state, &engine);
+
+        // "res" + Tab completes to "restore".
+        for c in "res".chars() {
+            handle_key(&mut state, make_key(KeyCode::Char(c)), &engine).unwrap();
+        }
+        handle_key(&mut state, make_key(KeyCode::Tab), &engine).unwrap();
+        assert_buffer(&state, "restore");
+
+        // A full command name is left untouched.
+        handle_key(&mut state, make_key(KeyCode::Backspace), &engine).unwrap();
+        handle_key(&mut state, make_key(KeyCode::Backspace), &engine).unwrap();
+        handle_key(&mut state, make_key(KeyCode::Backspace), &engine).unwrap();
+        handle_key(&mut state, make_key(KeyCode::Backspace), &engine).unwrap();
+        handle_key(&mut state, make_key(KeyCode::Backspace), &engine).unwrap();
+        handle_key(&mut state, make_key(KeyCode::Backspace), &engine).unwrap();
+        handle_key(&mut state, make_key(KeyCode::Backspace), &engine).unwrap();
+        for c in "restore".chars() {
+            handle_key(&mut state, make_key(KeyCode::Char(c)), &engine).unwrap();
+        }
+        handle_key(&mut state, make_key(KeyCode::Tab), &engine).unwrap();
+        assert_buffer(&state, "restore");
+    }
+
+    #[test]
+    fn test_command_name_completion_does_not_touch_dest_args() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("alpha", "d").unwrap();
+        engine.create_project("beta", "d").unwrap();
+        let mut state = AppState::new(&engine).unwrap();
+        enter_project(&mut state, 0, &engine); // "alpha"
+        enter_command_mode(&mut state, &engine);
+
+        // Once a destination arg is present, project completion kicks in
+        // and the command name is not re-completed.
+        for c in "cp bet".chars() {
+            handle_key(&mut state, make_key(KeyCode::Char(c)), &engine).unwrap();
+        }
+        handle_key(&mut state, make_key(KeyCode::Tab), &engine).unwrap();
+        assert_buffer(&state, "cp beta");
     }
 }
