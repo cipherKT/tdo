@@ -29,9 +29,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
 
                 lines.push(Line::from(vec![Span::styled(
                     "PROJECT",
-                    Style::default()
-                        .fg(state.theme.label)
-                        .add_modifier(Modifier::DIM),
+                    Style::default().fg(state.theme.label),
                 )]));
                 lines.push(Line::from(vec![Span::styled(
                     &project.name,
@@ -43,9 +41,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
 
                 lines.push(Line::from(vec![Span::styled(
                     "DESCRIPTION",
-                    Style::default()
-                        .fg(state.theme.label)
-                        .add_modifier(Modifier::DIM),
+                    Style::default().fg(state.theme.label),
                 )]));
                 if project.description.is_empty() {
                     lines.push(Line::from(vec![Span::styled(
@@ -59,9 +55,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
 
                 lines.push(Line::from(vec![Span::styled(
                     "TAGS",
-                    Style::default()
-                        .fg(state.theme.label)
-                        .add_modifier(Modifier::DIM),
+                    Style::default().fg(state.theme.label),
                 )]));
                 if state.selected_item_tags.is_empty() {
                     lines.push(Line::from(vec![Span::styled(
@@ -88,12 +82,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
                 let item = &state.tasks[task_idx];
 
                 lines.push(Line::from(vec![
-                    Span::styled(
-                        "PROJECT: ",
-                        Style::default()
-                            .fg(state.theme.label)
-                            .add_modifier(Modifier::DIM),
-                    ),
+                    Span::styled("PROJECT: ", Style::default().fg(state.theme.label)),
                     Span::styled(name, Style::default().fg(state.theme.primary_accent)),
                 ]));
                 lines.push(Line::from(""));
@@ -102,9 +91,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
                     crate::app::TaskListItem::Task(task) => {
                         lines.push(Line::from(vec![Span::styled(
                             "TASK",
-                            Style::default()
-                                .fg(state.theme.label)
-                                .add_modifier(Modifier::DIM),
+                            Style::default().fg(state.theme.label),
                         )]));
                         lines.push(Line::from(vec![Span::styled(
                             &task.name,
@@ -116,9 +103,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
 
                         lines.push(Line::from(vec![Span::styled(
                             "DESCRIPTION",
-                            Style::default()
-                                .fg(state.theme.label)
-                                .add_modifier(Modifier::DIM),
+                            Style::default().fg(state.theme.label),
                         )]));
                         if task.description.is_empty() {
                             lines.push(Line::from(vec![Span::styled(
@@ -185,9 +170,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
 
                         lines.push(Line::from(vec![Span::styled(
                             "TAGS",
-                            Style::default()
-                                .fg(state.theme.label)
-                                .add_modifier(Modifier::DIM),
+                            Style::default().fg(state.theme.label),
                         )]));
                         if state.selected_item_tags.is_empty() {
                             lines.push(Line::from(vec![Span::styled(
@@ -215,9 +198,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
                     } => {
                         lines.push(Line::from(vec![Span::styled(
                             "SUBTASK",
-                            Style::default()
-                                .fg(state.theme.label)
-                                .add_modifier(Modifier::DIM),
+                            Style::default().fg(state.theme.label),
                         )]));
                         lines.push(Line::from(vec![Span::styled(
                             &subtask.name,
@@ -229,9 +210,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
 
                         lines.push(Line::from(vec![Span::styled(
                             "PARENT TASK",
-                            Style::default()
-                                .fg(state.theme.label)
-                                .add_modifier(Modifier::DIM),
+                            Style::default().fg(state.theme.label),
                         )]));
                         lines.push(Line::from(vec![Span::styled(
                             parent_task_name,
@@ -241,9 +220,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
 
                         lines.push(Line::from(vec![Span::styled(
                             "DUE DATE",
-                            Style::default()
-                                .fg(state.theme.label)
-                                .add_modifier(Modifier::DIM),
+                            Style::default().fg(state.theme.label),
                         )]));
                         let due_str = match &subtask.due_date {
                             Some(d) => d.format("%Y-%m-%d").to_string(),
@@ -254,9 +231,7 @@ pub(super) fn render_metadata(frame: &mut Frame, state: &AppState, area: Rect) {
 
                         lines.push(Line::from(vec![Span::styled(
                             "STATUS",
-                            Style::default()
-                                .fg(state.theme.label)
-                                .add_modifier(Modifier::DIM),
+                            Style::default().fg(state.theme.label),
                         )]));
                         let status_span = if subtask.done {
                             Span::styled("Done", Style::default().fg(state.theme.status_done))

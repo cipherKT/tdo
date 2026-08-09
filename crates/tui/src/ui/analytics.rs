@@ -26,9 +26,7 @@ pub(super) fn render_analytics(frame: &mut Frame, state: &AppState, area: Rect) 
     // Title for global stats section
     lines.push(Line::from(vec![Span::styled(
         "GLOBAL STATS",
-        Style::default()
-            .fg(state.theme.label)
-            .add_modifier(Modifier::DIM),
+        Style::default().fg(state.theme.label),
     )]));
 
     let s = &state.stats;
