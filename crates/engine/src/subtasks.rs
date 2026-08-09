@@ -12,8 +12,10 @@ impl Engine {
 
         // Invariant: If parent task was done, reopen it.
         if task.done {
-            self.conn
-                .execute("UPDATE tasks SET done = FALSE WHERE id = ?", [task_id])?;
+            self.conn.execute(
+                "UPDATE tasks SET done = FALSE, done_at = NULL WHERE id = ?",
+                [task_id],
+            )?;
         }
 
         if let (Some(sub_due), Some(task_due)) = (due_date, task.due_date) {
@@ -56,7 +58,7 @@ impl Engine {
 
     pub(crate) fn get_subtask_by_id(&self, id: i64) -> Result<Subtask, StoreError> {
         let subtask = self.conn.query_row(
-            "SELECT id, task_id, name, due_date, done, created_at FROM subtasks WHERE id = ?1",
+            "SELECT id, task_id, name, due_date, done, created_at, done_at, archived_at FROM subtasks WHERE id = ?1",
             [id],
             |row| {
                 Ok(Subtask {
@@ -66,6 +68,8 @@ impl Engine {
                     due_date: row.get(3)?,
                     done: row.get(4)?,
                     created_at: row.get(5)?,
+                    done_at: row.get(6)?,
+                    archived_at: row.get(7)?,
                 })
             },
         )?;
@@ -79,7 +83,7 @@ impl Engine {
     ) -> Result<Vec<Subtask>, StoreError> {
         let task = self.get_task_by_name(project_name, task_name)?;
         let mut stmt = self.conn.prepare(
-            "SELECT id, task_id, name, due_date, done, created_at FROM subtasks WHERE task_id = ?1 ORDER BY created_at ASC",
+            "SELECT id, task_id, name, due_date, done, created_at, done_at, archived_at FROM subtasks WHERE task_id = ?1 AND archived_at IS NULL ORDER BY created_at ASC",
         )?;
         let rows = stmt.query_map([task.id], |row| {
             Ok(Subtask {
@@ -89,6 +93,8 @@ impl Engine {
                 due_date: row.get(3)?,
                 done: row.get(4)?,
                 created_at: row.get(5)?,
+                done_at: row.get(6)?,
+                archived_at: row.get(7)?,
             })
         })?;
         let subtasks = rows.collect::<Result<Vec<_>, _>>()?;
@@ -97,7 +103,7 @@ impl Engine {
 
     pub fn get_subtasks_for_task(&self, task_id: i64) -> Result<Vec<Subtask>, StoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, task_id, name, due_date, done, created_at FROM subtasks WHERE task_id = ?1 ORDER BY created_at ASC",
+            "SELECT id, task_id, name, due_date, done, created_at, done_at, archived_at FROM subtasks WHERE task_id = ?1 AND archived_at IS NULL ORDER BY created_at ASC",
         )?;
         let rows = stmt.query_map([task_id], |row| {
             Ok(Subtask {
@@ -107,6 +113,8 @@ impl Engine {
                 due_date: row.get(3)?,
                 done: row.get(4)?,
                 created_at: row.get(5)?,
+                done_at: row.get(6)?,
+                archived_at: row.get(7)?,
             })
         })?;
         let subtasks = rows.collect::<Result<Vec<_>, _>>()?;
@@ -141,16 +149,23 @@ impl Engine {
 
         let new_done = !subtask.done;
 
+        let done_at: Option<chrono::DateTime<chrono::Utc>> = if new_done {
+            Some(chrono::Utc::now())
+        } else {
+            None
+        };
         self.conn.execute(
-            "UPDATE subtasks SET done = ?1 WHERE id = ?2",
-            (new_done, subtask.id),
+            "UPDATE subtasks SET done = ?1, done_at = ?2 WHERE id = ?3",
+            (new_done, done_at, subtask.id),
         )?;
 
         // Strict completion invariant:
         // If we marked a subtask UNDONE, and the parent task is currently DONE, the parent task MUST become UNDONE.
         if !new_done && task.done {
-            self.conn
-                .execute("UPDATE tasks SET done = FALSE WHERE id = ?", [task.id])?;
+            self.conn.execute(
+                "UPDATE tasks SET done = FALSE, done_at = NULL WHERE id = ?",
+                [task.id],
+            )?;
         }
 
         self.get_subtask_by_id(subtask.id)
@@ -202,11 +217,19 @@ impl Engine {
         if let Some(new_done) = patch.done {
             sets.push("done = ?");
             params.push(Box::new(new_done));
+            sets.push("done_at = ?");
+            if new_done {
+                params.push(Box::new(Some(chrono::Utc::now())));
+            } else {
+                params.push(Box::new(None::<chrono::DateTime<chrono::Utc>>));
+            }
 
             // If we marked a subtask UNDONE, and the parent task is currently DONE, parent must become UNDONE.
             if !new_done && task.done {
-                self.conn
-                    .execute("UPDATE tasks SET done = FALSE WHERE id = ?", [task.id])?;
+                self.conn.execute(
+                    "UPDATE tasks SET done = FALSE, done_at = NULL WHERE id = ?",
+                    [task.id],
+                )?;
             }
         }
 

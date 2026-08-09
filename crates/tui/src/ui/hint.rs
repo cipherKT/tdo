@@ -23,10 +23,10 @@ pub(super) fn render_hint_bar(frame: &mut Frame, state: &AppState, area: Rect) {
             } else {
                 match &state.context {
                     AppContext::Home => {
-                        "  j/↓/k/↑ move  ·  enter open  ·  / search  ·  d delete  ·  :restore ·  Tab: calendar  ·  q quit"
+                        "  j/↓/k/↑ move  ·  enter open  ·  / search  ·  d delete  ·  a archive  ·  :restore ·  Tab: calendar  ·  q quit"
                     }
                     AppContext::Project { .. } => {
-                        "  j/↓/k/↑ move  ·  space toggle  ·  s subtask  ·  d delete  ·  : command ·  esc back  ·  Tab: calendar  ·  q quit"
+                        "  j/↓/k/↑ move  ·  space toggle  ·  s subtask  ·  d delete  ·  a archive  ·  : command ·  esc back  ·  Tab: calendar  ·  q quit"
                     }
                 }
             };
@@ -98,6 +98,20 @@ pub(super) fn render_hint_bar(frame: &mut Frame, state: &AppState, area: Rect) {
             let hint = "  j/↓/k/↑ move  ·  enter restore  ·  d permanently delete  ·  esc/q back";
             frame.render_widget(
                 Paragraph::new(hint).style(Style::default().fg(state.theme.secondary_accent)),
+                area,
+            );
+        }
+        AppMode::Archive => {
+            let hint = "  j/↓/k/↑ move  ·  enter unarchive  ·  d move to trash  ·  esc/q back";
+            frame.render_widget(
+                Paragraph::new(hint).style(Style::default().fg(state.theme.secondary_accent)),
+                area,
+            );
+        }
+        AppMode::ArchivePrompt { message, .. } => {
+            frame.render_widget(
+                Paragraph::new(message.as_str())
+                    .style(Style::default().fg(state.theme.status_overdue)),
                 area,
             );
         }

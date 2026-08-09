@@ -1,3 +1,4 @@
+mod archive;
 mod error;
 mod models;
 mod projects;
@@ -11,8 +12,8 @@ use std::path::Path;
 
 pub use error::StoreError;
 pub use models::{
-    DeletedItem, NextTask, Project, ProjectPatch, Recurrence, Stats, Subtask, SubtaskPatch, Tag,
-    Task, TaskPatch,
+    ArchivedItem, DeletedItem, NextTask, Project, ProjectPatch, Recurrence, Stats, Subtask,
+    SubtaskPatch, Tag, Task, TaskPatch,
 };
 
 pub struct Engine {
@@ -35,7 +36,8 @@ impl Engine {
                 id INTEGER PRIMARY KEY,
                 name TEXT NOT NULL,
                 description TEXT NOT NULL DEFAULT '',
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                archived_at TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS tags (
                 id INTEGER PRIMARY KEY,
@@ -55,7 +57,9 @@ impl Engine {
                 due_date TIMESTAMP,
                 recurrence TEXT,
                 done BOOLEAN NOT NULL DEFAULT FALSE,
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                done_at TIMESTAMP,
+                archived_at TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS task_tags (
                 task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -68,7 +72,9 @@ impl Engine {
                 name TEXT NOT NULL,
                 due_date TIMESTAMP,
                 done BOOLEAN NOT NULL DEFAULT FALSE,
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                done_at TIMESTAMP,
+                archived_at TIMESTAMP
             );
             CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date) WHERE done=FALSE;
             CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_name_per_project ON tasks(name, project_id) WHERE done = FALSE;
@@ -89,13 +95,38 @@ impl Engine {
             .execute("ALTER TABLE tasks ADD COLUMN deleted_at TIMESTAMP", []);
         let _ = self
             .conn
-            .execute("DROP INDEX idx_tasks_name_per_project", []);
+            .execute("ALTER TABLE projects ADD COLUMN archived_at TIMESTAMP", []);
+        let _ = self
+            .conn
+            .execute("ALTER TABLE tasks ADD COLUMN done_at TIMESTAMP", []);
+        let _ = self
+            .conn
+            .execute("ALTER TABLE tasks ADD COLUMN archived_at TIMESTAMP", []);
+        let _ = self
+            .conn
+            .execute("ALTER TABLE subtasks ADD COLUMN done_at TIMESTAMP", []);
+        let _ = self
+            .conn
+            .execute("ALTER TABLE subtasks ADD COLUMN archived_at TIMESTAMP", []);
+        let _ = self
+            .conn
+            .execute("DROP INDEX IF EXISTS idx_projects_name", []);
+        let _ = self
+            .conn
+            .execute("DROP INDEX IF EXISTS idx_tasks_name_per_project", []);
+        let _ = self
+            .conn
+            .execute("DROP INDEX IF EXISTS idx_subtasks_name_per_task", []);
         self.conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name ON projects(name) WHERE deleted_at IS NULL",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name ON projects(name) WHERE deleted_at IS NULL AND archived_at IS NULL",
             [],
         )?;
         self.conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_name_per_project ON tasks(name, project_id) WHERE done = FALSE AND deleted_at IS NULL",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_name_per_project ON tasks(name, project_id) WHERE done = FALSE AND deleted_at IS NULL AND archived_at IS NULL",
+            [],
+        )?;
+        self.conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_subtasks_name_per_task ON subtasks(name, task_id) WHERE archived_at IS NULL",
             [],
         )?;
         Ok(())

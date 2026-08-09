@@ -16,7 +16,7 @@ impl Engine {
               COALESCE(SUM(CASE WHEN priority = 3 THEN 1 ELSE 0 END), 0),
               COALESCE(SUM(CASE WHEN priority = 4 THEN 1 ELSE 0 END), 0)
             FROM tasks
-            WHERE project_id = (SELECT id FROM projects WHERE name = ?1) AND deleted_at IS NULL
+            WHERE project_id = (SELECT id FROM projects WHERE name = ?1) AND deleted_at IS NULL AND archived_at IS NULL
             ",
             [project_name],
             |row| {
@@ -49,7 +49,7 @@ impl Engine {
               COALESCE(SUM(CASE WHEN t.priority = 4 THEN 1 ELSE 0 END), 0)
             FROM tasks t
             JOIN projects p ON t.project_id = p.id
-            WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL
+            WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.archived_at IS NULL
             ",
             [],
             |row| {

@@ -17,8 +17,8 @@ pub(super) fn handle_command(
         KeyCode::Enter => {
             // Execute the command.
             execute_command(state, engine)?;
-            // Return to browsing after execution (unless we entered restore mode).
-            if !matches!(state.mode, AppMode::Restore) {
+            // Return to browsing after execution (unless we entered a full-screen view).
+            if !matches!(state.mode, AppMode::Restore | AppMode::Archive) {
                 state.mode = AppMode::Browsing;
             }
         }
@@ -55,7 +55,7 @@ pub(super) fn handle_command(
 /// (or first) matches one of the known commands. Returns `None` when the
 /// prefix doesn't match anything.
 fn complete_command(prefix: &str) -> Option<String> {
-    const COMMANDS: [&str; 3] = ["cp", "mv", "restore"];
+    const COMMANDS: [&str; 4] = ["archive", "cp", "mv", "restore"];
     COMMANDS
         .iter()
         .find(|c| c.starts_with(prefix))
@@ -165,6 +165,19 @@ fn execute_command(state: &mut AppState, engine: &Engine) -> anyhow::Result<()> 
         state.restore_items = items;
         state.restore_selected = 0;
         state.mode = AppMode::Restore;
+        return Ok(());
+    }
+
+    // Handle :archive — no destination argument needed.
+    if cmd == "archive" {
+        let items = engine.list_archived_items()?;
+        if items.is_empty() {
+            state.status_message = Some("No archived items".to_string());
+            return Ok(());
+        }
+        state.archive_items = items;
+        state.archive_selected = 0;
+        state.mode = AppMode::Archive;
         return Ok(());
     }
 
