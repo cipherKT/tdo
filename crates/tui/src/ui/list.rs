@@ -123,19 +123,27 @@ pub(super) fn render_tasks_list(frame: &mut Frame, state: &AppState, area: Rect)
                     _ => Span::styled("P?", Style::default().fg(state.theme.label)),
                 };
 
-                let due_str = match &task.due_date {
-                    Some(d) => {
-                        let today = chrono::Local::now().date_naive();
-                        let diff = (d.date_naive() - today).num_days();
-                        if diff < 0 {
-                            format!("overdue {}d", diff.abs())
-                        } else if diff == 0 {
-                            "due today".to_string()
-                        } else {
-                            format!("due in {}d", diff)
+                let (due_str, due_style) = if task.done {
+                    (
+                        "✓ Done".to_string(),
+                        Style::default().fg(state.theme.status_done),
+                    )
+                } else {
+                    let due_str = match &task.due_date {
+                        Some(d) => {
+                            let today = chrono::Local::now().date_naive();
+                            let diff = (d.date_naive() - today).num_days();
+                            if diff < 0 {
+                                format!("overdue {}d", diff.abs())
+                            } else if diff == 0 {
+                                "due today".to_string()
+                            } else {
+                                format!("due in {}d", diff)
+                            }
                         }
-                    }
-                    None => "no due date".to_string(),
+                        None => "no due date".to_string(),
+                    };
+                    (due_str, Style::default().fg(state.theme.label))
                 };
 
                 let done_style = if task.done {
@@ -161,7 +169,7 @@ pub(super) fn render_tasks_list(frame: &mut Frame, state: &AppState, area: Rect)
                     Span::raw("  "),
                     priority_label,
                     Span::raw("  "),
-                    Span::styled(due_str, Style::default().fg(state.theme.label)),
+                    Span::styled(due_str, due_style),
                 ])
             }
             crate::app::TaskListItem::Subtask { subtask, .. } => {
@@ -175,19 +183,27 @@ pub(super) fn render_tasks_list(frame: &mut Frame, state: &AppState, area: Rect)
 
                 let check = if subtask.done { "[x] " } else { "[ ] " };
 
-                let due_str = match &subtask.due_date {
-                    Some(d) => {
-                        let today = chrono::Local::now().date_naive();
-                        let diff = (d.date_naive() - today).num_days();
-                        if diff < 0 {
-                            format!("overdue {}d", diff.abs())
-                        } else if diff == 0 {
-                            "due today".to_string()
-                        } else {
-                            format!("due in {}d", diff)
+                let (due_str, due_style) = if subtask.done {
+                    (
+                        "✓ Done".to_string(),
+                        Style::default().fg(state.theme.status_done),
+                    )
+                } else {
+                    let due_str = match &subtask.due_date {
+                        Some(d) => {
+                            let today = chrono::Local::now().date_naive();
+                            let diff = (d.date_naive() - today).num_days();
+                            if diff < 0 {
+                                format!("overdue {}d", diff.abs())
+                            } else if diff == 0 {
+                                "due today".to_string()
+                            } else {
+                                format!("due in {}d", diff)
+                            }
                         }
-                    }
-                    None => "no due date".to_string(),
+                        None => "no due date".to_string(),
+                    };
+                    (due_str, Style::default().fg(state.theme.label))
                 };
 
                 Line::from(vec![
@@ -196,7 +212,7 @@ pub(super) fn render_tasks_list(frame: &mut Frame, state: &AppState, area: Rect)
                         done_style,
                     ),
                     Span::raw("  "),
-                    Span::styled(due_str, Style::default().fg(state.theme.label)),
+                    Span::styled(due_str, due_style),
                 ])
             }
         };

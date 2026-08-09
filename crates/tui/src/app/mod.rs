@@ -1,6 +1,7 @@
 use chrono::Datelike;
 use engine::Engine;
 
+mod archive;
 mod browsing;
 pub(crate) mod command;
 mod confirm;
@@ -73,6 +74,14 @@ pub struct CommandCompletion {
     pub idx: usize,
 }
 
+/// The item being archived when confirming an `a`-key archive action.
+#[derive(Clone)]
+pub enum ArchiveTarget {
+    Project(i64),
+    Task(i64),
+    Subtask(i64),
+}
+
 pub enum AppMode {
     Browsing,
     Search {
@@ -101,6 +110,11 @@ pub enum AppMode {
     RestorePurgeConfirm {
         message: String,
         target_name: String,
+    },
+    Archive,
+    ArchivePrompt {
+        message: String,
+        target: ArchiveTarget,
     },
 }
 
@@ -136,6 +150,10 @@ pub struct AppState {
     pub restore_items: Vec<engine::DeletedItem>,
     /// Currently selected index in the restore view.
     pub restore_selected: usize,
+    /// Items available in the `:archive` view.
+    pub archive_items: Vec<engine::ArchivedItem>,
+    /// Currently selected index in the archive view.
+    pub archive_selected: usize,
 }
 
 impl AppState {
@@ -212,6 +230,8 @@ impl AppState {
             status_message: None,
             restore_items: Vec::new(),
             restore_selected: 0,
+            archive_items: Vec::new(),
+            archive_selected: 0,
         })
     }
 }
@@ -396,6 +416,8 @@ pub fn handle_key(
         AppMode::RestorePurgeConfirm { .. } => {
             restore::handle_restore_purge_confirm(state, key, engine)?;
         }
+        AppMode::Archive => archive::handle_archive(state, key, engine)?,
+        AppMode::ArchivePrompt { .. } => archive::handle_archive_prompt(state, key, engine)?,
     }
 
     update_stats(state, engine)?;

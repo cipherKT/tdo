@@ -53,7 +53,7 @@ impl Engine {
 
     pub(crate) fn get_task_by_id(&self, id: i64) -> Result<Task, StoreError> {
         let task = self.conn.query_row(
-            "SELECT id, project_id, name, description, priority, due_date, recurrence, done, created_at, deleted_at
+            "SELECT id, project_id, name, description, priority, due_date, recurrence, done, created_at, deleted_at, done_at, archived_at
              FROM tasks WHERE id = ?1",
             [id],
             |row| {
@@ -68,6 +68,8 @@ impl Engine {
                     done: row.get(7)?,
                     created_at: row.get(8)?,
                     deleted_at: row.get(9)?,
+                    done_at: row.get(10)?,
+                    archived_at: row.get(11)?,
                 })
             },
         )?;
@@ -77,8 +79,8 @@ impl Engine {
     pub fn list_tasks(&self, project_name: &str) -> Result<Vec<Task>, StoreError> {
         let project = self.get_project_by_name(project_name)?;
         let mut stmt = self.conn.prepare(
-            "SELECT id, project_id, name, description, priority, due_date, recurrence, done, created_at, deleted_at
-             FROM tasks WHERE project_id = ?1 AND deleted_at IS NULL ORDER BY done ASC, due_date ASC NULLS LAST",
+            "SELECT id, project_id, name, description, priority, due_date, recurrence, done, created_at, deleted_at, done_at, archived_at
+             FROM tasks WHERE project_id = ?1 AND deleted_at IS NULL AND archived_at IS NULL ORDER BY done ASC, due_date ASC NULLS LAST",
         )?;
         let rows = stmt.query_map([project.id], |row| {
             Ok(Task {
@@ -92,6 +94,8 @@ impl Engine {
                 done: row.get(7)?,
                 created_at: row.get(8)?,
                 deleted_at: row.get(9)?,
+                done_at: row.get(10)?,
+                archived_at: row.get(11)?,
             })
         })?;
         let tasks: Vec<Task> = rows.collect::<Result<Vec<_>, _>>()?;
@@ -104,10 +108,10 @@ impl Engine {
         task_name: &str,
     ) -> Result<Task, StoreError> {
         let result = self.conn.query_row(
-            "SELECT t.id, t.project_id, t.name, t.description, t.priority, t.due_date, t.recurrence, t.done, t.created_at, t.deleted_at
+            "SELECT t.id, t.project_id, t.name, t.description, t.priority, t.due_date, t.recurrence, t.done, t.created_at, t.deleted_at, t.done_at, t.archived_at
              FROM tasks t
              JOIN projects p ON t.project_id = p.id
-             WHERE p.name = ?1 AND t.name = ?2 AND t.deleted_at IS NULL
+             WHERE p.name = ?1 AND t.name = ?2 AND t.deleted_at IS NULL AND t.archived_at IS NULL
              ORDER BY t.done ASC, t.due_date DESC",
             (project_name, task_name),
             |row| {
@@ -122,6 +126,8 @@ impl Engine {
                     done: row.get(7)?,
                     created_at: row.get(8)?,
                     deleted_at: row.get(9)?,
+                    done_at: row.get(10)?,
+                    archived_at: row.get(11)?,
                 })
             },
         );
@@ -213,6 +219,12 @@ impl Engine {
             }
             sets.push("done = ?");
             params.push(Box::new(done));
+            sets.push("done_at = ?");
+            if done {
+                params.push(Box::new(Some(chrono::Utc::now())));
+            } else {
+                params.push(Box::new(None::<chrono::DateTime<chrono::Utc>>));
+            }
         }
 
         if sets.is_empty() {
@@ -337,22 +349,22 @@ impl Engine {
 
     pub fn list_today_tasks(&self) -> Result<Vec<NextTask>, StoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT t.id, t.project_id, t.name, t.description, t.priority, t.due_date, t.recurrence, t.done, t.created_at, t.deleted_at, p.name as project_name
+            "SELECT t.id, t.project_id, t.name, t.description, t.priority, t.due_date, t.recurrence, t.done, t.created_at, t.deleted_at, t.done_at, t.archived_at, p.name as project_name
              FROM tasks t
              JOIN projects p ON t.project_id = p.id
              WHERE t.done = FALSE
                AND t.due_date IS NOT NULL
                AND DATE(t.due_date) <= DATE('now', 'localtime')
-               AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+               AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.archived_at IS NULL
              UNION ALL
-             SELECT s.id, t.project_id, t.name || ' ↪ ' || s.name as name, '' as description, t.priority, s.due_date, NULL as recurrence, s.done, s.created_at, NULL as deleted_at, p.name as project_name
+             SELECT s.id, t.project_id, t.name || ' ↪ ' || s.name as name, '' as description, t.priority, s.due_date, NULL as recurrence, s.done, s.created_at, NULL as deleted_at, s.done_at, s.archived_at, p.name as project_name
              FROM subtasks s
              JOIN tasks t ON s.task_id = t.id
              JOIN projects p ON t.project_id = p.id
              WHERE s.done = FALSE
                AND s.due_date IS NOT NULL
                AND DATE(s.due_date) <= DATE('now', 'localtime')
-               AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+               AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND s.archived_at IS NULL AND t.archived_at IS NULL
              ORDER BY priority ASC, due_date ASC, name ASC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -368,8 +380,10 @@ impl Engine {
                     done: row.get(7)?,
                     created_at: row.get(8)?,
                     deleted_at: row.get(9)?,
+                    done_at: row.get(10)?,
+                    archived_at: row.get(11)?,
                 },
-                project_name: row.get(10)?,
+                project_name: row.get(12)?,
             })
         })?;
         let tasks = rows.collect::<Result<Vec<_>, _>>()?;
@@ -379,7 +393,7 @@ impl Engine {
     pub fn task_names(&self, project_name: &str) -> Result<Vec<String>, StoreError> {
         let project = self.get_project_by_name(project_name)?;
         let mut stmt = self.conn.prepare(
-            "SELECT name FROM tasks WHERE project_id = ?1 AND deleted_at IS NULL ORDER BY name ASC",
+            "SELECT name FROM tasks WHERE project_id = ?1 AND deleted_at IS NULL AND archived_at IS NULL ORDER BY name ASC",
         )?;
         let names = stmt
             .query_map([project.id], |row| row.get(0))?
@@ -396,16 +410,16 @@ impl Engine {
     ) -> Result<Vec<NextTask>, StoreError> {
         let date_str = format!("{:04}-{:02}-{:02}", year, month, day);
         let mut stmt = self.conn.prepare(
-            "SELECT t.id, t.project_id, t.name, t.description, t.priority, t.due_date, t.recurrence, t.done, t.created_at, t.deleted_at, p.name as project_name
+            "SELECT t.id, t.project_id, t.name, t.description, t.priority, t.due_date, t.recurrence, t.done, t.created_at, t.deleted_at, t.done_at, t.archived_at, p.name as project_name
              FROM tasks t
              JOIN projects p ON t.project_id = p.id
-             WHERE t.done = 0 AND t.due_date IS NOT NULL AND DATE(t.due_date) = ?1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+             WHERE t.done = 0 AND t.due_date IS NOT NULL AND DATE(t.due_date) = ?1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.archived_at IS NULL
              UNION ALL
-             SELECT s.id, t.project_id, t.name || ' ↪ ' || s.name as name, '' as description, t.priority, s.due_date, NULL as recurrence, s.done, s.created_at, NULL as deleted_at, p.name as project_name
+             SELECT s.id, t.project_id, t.name || ' ↪ ' || s.name as name, '' as description, t.priority, s.due_date, NULL as recurrence, s.done, s.created_at, NULL as deleted_at, s.done_at, s.archived_at, p.name as project_name
              FROM subtasks s
              JOIN tasks t ON s.task_id = t.id
              JOIN projects p ON t.project_id = p.id
-             WHERE s.done = 0 AND s.due_date IS NOT NULL AND DATE(s.due_date) = ?1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+             WHERE s.done = 0 AND s.due_date IS NOT NULL AND DATE(s.due_date) = ?1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND s.archived_at IS NULL AND t.archived_at IS NULL
              ORDER BY priority ASC, name ASC",
         )?;
         let rows = stmt.query_map([&date_str], |row| {
@@ -421,8 +435,10 @@ impl Engine {
                     done: row.get(7)?,
                     created_at: row.get(8)?,
                     deleted_at: row.get(9)?,
+                    done_at: row.get(10)?,
+                    archived_at: row.get(11)?,
                 },
-                project_name: row.get(10)?,
+                project_name: row.get(12)?,
             })
         })?;
         let tasks = rows.collect::<Result<Vec<_>, _>>()?;
@@ -434,8 +450,8 @@ impl Engine {
         let date_str = format!("{:04}-{:02}-{:02}", year, month, day);
         let count: i64 = self.conn.query_row(
             "SELECT (
-                (SELECT COUNT(*) FROM tasks t JOIN projects p ON t.project_id = p.id WHERE t.done = 0 AND t.due_date IS NOT NULL AND DATE(t.due_date) = ?1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL) +
-                (SELECT COUNT(*) FROM subtasks s JOIN tasks t ON s.task_id = t.id JOIN projects p ON t.project_id = p.id WHERE s.done = 0 AND s.due_date IS NOT NULL AND DATE(s.due_date) = ?1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL)
+                (SELECT COUNT(*) FROM tasks t JOIN projects p ON t.project_id = p.id WHERE t.done = 0 AND t.due_date IS NOT NULL AND DATE(t.due_date) = ?1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.archived_at IS NULL) +
+                (SELECT COUNT(*) FROM subtasks s JOIN tasks t ON s.task_id = t.id JOIN projects p ON t.project_id = p.id WHERE s.done = 0 AND s.due_date IS NOT NULL AND DATE(s.due_date) = ?1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND s.archived_at IS NULL AND t.archived_at IS NULL)
              )",
             [&date_str],
             |row| row.get(0),
@@ -445,16 +461,16 @@ impl Engine {
 
     pub fn list_pending_today_tasks(&self) -> Result<Vec<NextTask>, StoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT t.id, t.project_id, t.name, t.description, t.priority, t.due_date, t.recurrence, t.done, t.created_at, t.deleted_at, p.name as project_name
+            "SELECT t.id, t.project_id, t.name, t.description, t.priority, t.due_date, t.recurrence, t.done, t.created_at, t.deleted_at, t.done_at, t.archived_at, p.name as project_name
              FROM tasks t
              JOIN projects p ON t.project_id = p.id
-             WHERE t.done = 0 AND t.due_date IS NOT NULL AND DATE(t.due_date) <= DATE('now', 'localtime') AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+             WHERE t.done = 0 AND t.due_date IS NOT NULL AND DATE(t.due_date) <= DATE('now', 'localtime') AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.archived_at IS NULL
              UNION ALL
-             SELECT s.id, t.project_id, t.name || ' ↪ ' || s.name as name, '' as description, t.priority, s.due_date, NULL as recurrence, s.done, s.created_at, NULL as deleted_at, p.name as project_name
+             SELECT s.id, t.project_id, t.name || ' ↪ ' || s.name as name, '' as description, t.priority, s.due_date, NULL as recurrence, s.done, s.created_at, NULL as deleted_at, s.done_at, s.archived_at, p.name as project_name
              FROM subtasks s
              JOIN tasks t ON s.task_id = t.id
              JOIN projects p ON t.project_id = p.id
-             WHERE s.done = 0 AND s.due_date IS NOT NULL AND DATE(s.due_date) <= DATE('now', 'localtime') AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+             WHERE s.done = 0 AND s.due_date IS NOT NULL AND DATE(s.due_date) <= DATE('now', 'localtime') AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND s.archived_at IS NULL AND t.archived_at IS NULL
              ORDER BY priority ASC, name ASC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -470,8 +486,10 @@ impl Engine {
                     done: row.get(7)?,
                     created_at: row.get(8)?,
                     deleted_at: row.get(9)?,
+                    done_at: row.get(10)?,
+                    archived_at: row.get(11)?,
                 },
-                project_name: row.get(10)?,
+                project_name: row.get(12)?,
             })
         })?;
         let tasks = rows.collect::<Result<Vec<_>, _>>()?;
@@ -561,7 +579,7 @@ impl Engine {
         // only), excluding the task itself so moving within the same project
         // is a harmless no-op.
         let collision: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM tasks WHERE name = ?1 AND project_id = ?2 AND done = FALSE AND deleted_at IS NULL AND id != ?3",
+            "SELECT COUNT(*) FROM tasks WHERE name = ?1 AND project_id = ?2 AND done = FALSE AND deleted_at IS NULL AND archived_at IS NULL AND id != ?3",
             (&task.name, dest_project.id, task_id),
             |row| row.get(0),
         )?;
@@ -606,7 +624,7 @@ impl Engine {
             .map_err(|_| StoreError::NotFound(format!("deleted task id={}", id)))?;
 
         let collision: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM tasks WHERE name = ?1 AND project_id = ?2 AND done = FALSE AND deleted_at IS NULL AND id != ?3",
+            "SELECT COUNT(*) FROM tasks WHERE name = ?1 AND project_id = ?2 AND done = FALSE AND deleted_at IS NULL AND archived_at IS NULL AND id != ?3",
             rusqlite::params![&name, project_id, id],
             |row| row.get(0),
         )?;

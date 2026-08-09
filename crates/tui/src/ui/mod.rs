@@ -84,6 +84,112 @@ pub fn render(frame: &mut Frame, state: &AppState) {
     ) {
         render_restore_modal(frame, state);
     }
+
+    if matches!(state.mode, AppMode::Archive) {
+        render_archive_modal(frame, state);
+    }
+}
+
+/// Render the interactive archive modal shown in `:archive` view. Lists
+/// archived projects, tasks, and standalone subtasks as a flat list.
+fn render_archive_modal(frame: &mut Frame, state: &AppState) {
+    let theme = &state.theme;
+    let width = 76;
+    let height = 24;
+    let area = centered_rect_fixed(width, height, frame.area());
+
+    frame.render_widget(Clear, area);
+
+    let block = Block::default()
+        .title(" archive ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.primary_accent));
+
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let mut lines = Vec::new();
+
+    if state.archive_items.is_empty() {
+        lines.push(Line::from(vec![Span::styled(
+            "  No archived items",
+            Style::default().fg(theme.label),
+        )]));
+    } else {
+        for (idx, item) in state.archive_items.iter().enumerate() {
+            let is_selected = idx == state.archive_selected;
+            let prefix = if is_selected { "▶ " } else { "  " };
+            let style = if is_selected {
+                Style::default()
+                    .fg(theme.highlight)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.label)
+            };
+
+            let text = match item {
+                engine::ArchivedItem::Project {
+                    name, archived_at, ..
+                } => format!(
+                    "{}Project: '{}' — archived {}",
+                    prefix,
+                    name,
+                    relative_time(*archived_at)
+                ),
+                engine::ArchivedItem::Task {
+                    name,
+                    project_name,
+                    subtask_count,
+                    archived_at,
+                    ..
+                } => format!(
+                    "{}Task: '{}' (proj: {}) — {} subtasks — archived {}",
+                    prefix,
+                    name,
+                    project_name,
+                    subtask_count,
+                    relative_time(*archived_at)
+                ),
+                engine::ArchivedItem::Subtask {
+                    name,
+                    parent_task_name,
+                    project_name,
+                    archived_at,
+                    ..
+                } => format!(
+                    "{}  ↳ Subtask: '{}' (task: {}, proj: {}) — archived {}",
+                    prefix,
+                    name,
+                    parent_task_name,
+                    project_name,
+                    relative_time(*archived_at)
+                ),
+            };
+
+            lines.push(Line::from(vec![Span::styled(text, style)]));
+        }
+    }
+
+    let paragraph = Paragraph::new(lines);
+    frame.render_widget(paragraph, inner);
+}
+
+/// Human-friendly relative timestamp, e.g. "just now", "3d ago", "2mo ago".
+fn relative_time(t: chrono::DateTime<chrono::Utc>) -> String {
+    let dur = chrono::Utc::now() - t;
+    if dur < chrono::Duration::seconds(60) {
+        "just now".to_string()
+    } else if dur < chrono::Duration::hours(1) {
+        format!("{}m ago", dur.num_minutes())
+    } else if dur < chrono::Duration::days(1) {
+        format!("{}h ago", dur.num_hours())
+    } else if dur < chrono::Duration::days(30) {
+        format!("{}d ago", dur.num_days())
+    } else if dur < chrono::Duration::days(365) {
+        format!("{}mo ago", dur.num_days() / 30)
+    } else {
+        format!("{}y ago", dur.num_days() / 365)
+    }
 }
 
 /// Render the interactive restore ("trash") modal shown in `:restore` view.

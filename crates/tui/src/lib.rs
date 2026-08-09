@@ -28,6 +28,8 @@ pub fn run(engine: Engine) -> anyhow::Result<()> {
 
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
+    // Silently archive items completed long ago before the first render.
+    engine.auto_archive()?;
     let mut state = AppState::new(&engine)?;
 
     loop {

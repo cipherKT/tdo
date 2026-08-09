@@ -1,5 +1,6 @@
 use crate::app::{
-    AppContext, AppMode, AppState, CalendarState, FormKind, RightPane, recompute_filter,
+    AppContext, AppMode, AppState, ArchiveTarget, CalendarState, FormKind, RightPane,
+    recompute_filter,
 };
 use engine::Engine;
 
@@ -256,6 +257,56 @@ pub(super) fn handle_browsing(
                 buffer: String::new(),
                 completion: None,
             };
+        }
+        KeyCode::Char('a') => {
+            if let AppContext::Home = &state.context {
+                if let Some(project) = state.projects.get(state.selected) {
+                    let tasks = engine.list_tasks(&project.name)?;
+                    let pending = tasks.iter().filter(|t| !t.done).count();
+                    if pending > 0 {
+                        state.status_message = Some(format!(
+                            "✗ Cannot archive: {} task(s) in '{}' are not done",
+                            pending, project.name
+                        ));
+                    } else {
+                        state.mode = AppMode::ArchivePrompt {
+                            message: format!("archive project '{}'? (y/n)", project.name),
+                            target: ArchiveTarget::Project(project.id),
+                        };
+                    }
+                }
+            } else if let AppContext::Project { .. } = &state.context {
+                if let Some(item) = state.tasks.get(state.selected) {
+                    match item {
+                        super::TaskListItem::Task(task) => {
+                            if task.done {
+                                state.mode = AppMode::ArchivePrompt {
+                                    message: format!("archive task '{}'? (y/n)", task.name),
+                                    target: ArchiveTarget::Task(task.id),
+                                };
+                            } else {
+                                state.status_message = Some(format!(
+                                    "✗ Cannot archive: task '{}' is not done",
+                                    task.name
+                                ));
+                            }
+                        }
+                        super::TaskListItem::Subtask { subtask, .. } => {
+                            if subtask.done {
+                                state.mode = AppMode::ArchivePrompt {
+                                    message: format!("archive subtask '{}'? (y/n)", subtask.name),
+                                    target: ArchiveTarget::Subtask(subtask.id),
+                                };
+                            } else {
+                                state.status_message = Some(format!(
+                                    "✗ Cannot archive: subtask '{}' is not done",
+                                    subtask.name
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
         }
         _ => {}
     }

@@ -25,7 +25,7 @@ impl Engine {
 
     pub fn get_project_by_id(&self, id: i64) -> Result<Project, StoreError> {
         let project = self.conn.query_row(
-            "SELECT id, name, description, created_at, deleted_at FROM projects where id = ?1",
+            "SELECT id, name, description, created_at, deleted_at, archived_at FROM projects where id = ?1",
             [id],
             |row| {
                 Ok(Project {
@@ -34,6 +34,7 @@ impl Engine {
                     description: row.get(2)?,
                     created_at: row.get(3)?,
                     deleted_at: row.get(4)?,
+                    archived_at: row.get(5)?,
                 })
             },
         )?;
@@ -43,7 +44,7 @@ impl Engine {
     pub fn list_projects(&self) -> Result<Vec<Project>, StoreError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, name, description, created_at, deleted_at FROM projects WHERE deleted_at IS NULL ORDER BY name ASC")?;
+            .prepare("SELECT id, name, description, created_at, deleted_at, archived_at FROM projects WHERE deleted_at IS NULL AND archived_at IS NULL ORDER BY name ASC")?;
         let rows = stmt.query_map([], |row| {
             Ok(Project {
                 id: row.get(0)?,
@@ -51,6 +52,7 @@ impl Engine {
                 description: row.get(2)?,
                 created_at: row.get(3)?,
                 deleted_at: row.get(4)?,
+                archived_at: row.get(5)?,
             })
         })?;
         let projects: Vec<Project> = rows.collect::<Result<Vec<_>, _>>()?;
@@ -61,6 +63,14 @@ impl Engine {
         let result = self.conn.execute(
             "UPDATE projects SET deleted_at = ?1 WHERE name = ?2 AND deleted_at IS NULL",
             rusqlite::params![chrono::Utc::now(), name],
+        )?;
+        Ok(result > 0)
+    }
+
+    pub fn delete_project_by_id(&self, id: i64) -> Result<bool, StoreError> {
+        let result = self.conn.execute(
+            "UPDATE projects SET deleted_at = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+            rusqlite::params![chrono::Utc::now(), id],
         )?;
         Ok(result > 0)
     }
@@ -116,7 +126,7 @@ impl Engine {
 
     pub fn get_project_by_name(&self, name: &str) -> Result<Project, StoreError> {
         let result = self.conn.query_row(
-            "SELECT id, name, description, created_at, deleted_at FROM projects WHERE name = ?1 AND deleted_at IS NULL",
+            "SELECT id, name, description, created_at, deleted_at, archived_at FROM projects WHERE name = ?1 AND deleted_at IS NULL AND archived_at IS NULL",
             [name],
             |row| {
                 Ok(Project {
@@ -125,6 +135,7 @@ impl Engine {
                     description: row.get(2)?,
                     created_at: row.get(3)?,
                     deleted_at: row.get(4)?,
+                    archived_at: row.get(5)?,
                 })
             },
         );
@@ -140,7 +151,7 @@ impl Engine {
     pub fn project_names(&self) -> Result<Vec<String>, StoreError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT name FROM projects WHERE deleted_at IS NULL ORDER BY name ASC")?;
+            .prepare("SELECT name FROM projects WHERE deleted_at IS NULL AND archived_at IS NULL ORDER BY name ASC")?;
         let names = stmt
             .query_map([], |row| row.get(0))?
             .collect::<Result<Vec<String>, _>>()?;
@@ -172,7 +183,7 @@ impl Engine {
             .map_err(|_| StoreError::NotFound(format!("deleted project id={}", id)))?;
 
         let collision: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM projects WHERE name = ?1 AND deleted_at IS NULL AND id != ?2",
+            "SELECT COUNT(*) FROM projects WHERE name = ?1 AND deleted_at IS NULL AND archived_at IS NULL AND id != ?2",
             rusqlite::params![&name, id],
             |row| row.get(0),
         )?;

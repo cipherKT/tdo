@@ -7,6 +7,7 @@ pub struct Project {
     pub description: String,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -83,6 +84,8 @@ pub struct Task {
     pub done: bool,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    pub done_at: Option<DateTime<Utc>>,
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -108,6 +111,31 @@ pub struct Subtask {
     pub due_date: Option<DateTime<Utc>>,
     pub done: bool,
     pub created_at: DateTime<Utc>,
+    pub done_at: Option<DateTime<Utc>>,
+    pub archived_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ArchivedItem {
+    Project {
+        id: i64,
+        name: String,
+        archived_at: DateTime<Utc>,
+    },
+    Task {
+        id: i64,
+        name: String,
+        project_name: String,
+        archived_at: DateTime<Utc>,
+        subtask_count: i64,
+    },
+    Subtask {
+        id: i64,
+        name: String,
+        parent_task_name: String,
+        project_name: String,
+        archived_at: DateTime<Utc>,
+    },
 }
 
 #[derive(Debug, Clone, serde::Serialize)]

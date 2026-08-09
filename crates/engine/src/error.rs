@@ -12,6 +12,8 @@ pub enum StoreError {
     InvalidRecurrence(String),
     RestoreProjectConflict(String),
     RestoreTaskConflict(String),
+    NotDone(String),
+    NotArchived(String),
     Db(rusqlite::Error),
 }
 
@@ -52,6 +54,8 @@ impl fmt::Display for StoreError {
                 "cannot restore: a task named '{}' already exists in this project",
                 name
             ),
+            StoreError::NotDone(msg) => write!(f, "{}", msg),
+            StoreError::NotArchived(msg) => write!(f, "{}", msg),
             StoreError::Db(e) => write!(f, "database error: {}", e),
         }
     }
