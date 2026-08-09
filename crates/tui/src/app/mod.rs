@@ -483,6 +483,40 @@ mod tests {
     }
 
     #[test]
+    fn test_search_filter_reset_after_leaving_project() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("alpha", "desc").unwrap();
+        engine.create_project("beta", "desc").unwrap();
+        engine.create_project("gamma", "desc").unwrap();
+
+        let mut state = AppState::new(&engine).unwrap();
+        assert_eq!(state.filtered_projects.len(), 3);
+
+        // Search for "beta"
+        handle_key(&mut state, make_key(KeyCode::Char('/')), &engine).unwrap();
+        for c in "beta".chars() {
+            handle_key(&mut state, make_key(KeyCode::Char(c)), &engine).unwrap();
+        }
+        assert_eq!(state.filtered_projects.len(), 1);
+        assert_eq!(state.projects[state.filtered_projects[0]].name, "beta");
+
+        // Enter the "beta" project from the search result
+        handle_key(&mut state, make_key(KeyCode::Enter), &engine).unwrap();
+        assert!(matches!(state.context, AppContext::Project { .. }));
+
+        // Filter should already be cleared after consuming the search result
+        assert_eq!(state.filtered_projects.len(), 3);
+
+        // Leave the project back to Home
+        handle_key(&mut state, make_key(KeyCode::Esc), &engine).unwrap();
+        assert!(matches!(state.context, AppContext::Home));
+
+        // All projects must be visible again, not the stale filtered set
+        assert_eq!(state.filtered_projects.len(), 3);
+        assert_eq!(state.projects[state.filtered_projects[0]].name, "alpha");
+    }
+
+    #[test]
     fn test_app_project_creation_form() {
         let engine = Engine::open(":memory:").unwrap();
         let mut state = AppState::new(&engine).unwrap();

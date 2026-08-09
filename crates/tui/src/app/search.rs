@@ -58,6 +58,7 @@ pub(super) fn handle_search(
                         crate::app::update_stats(state, engine)?;
                         state.mode = AppMode::Browsing;
                         state.selected = 0;
+                        state.filtered_projects = (0..state.projects.len()).collect();
                     } else if !buffer.is_empty() {
                         state.mode = AppMode::MultiStepForm {
                             kind: FormKind::CreateProject,
