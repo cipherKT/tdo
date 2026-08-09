@@ -1565,6 +1565,7 @@ dependencies = [
  "crossterm",
  "engine",
  "ratatui",
+ "unicode-width",
 ]
 
 [[package]]
