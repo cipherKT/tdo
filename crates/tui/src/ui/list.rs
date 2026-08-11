@@ -33,7 +33,9 @@ pub(super) fn render_projects_sidebar(frame: &mut Frame, state: &AppState, area:
     };
 
     let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut item_starts: Vec<usize> = Vec::new();
     for (display_pos, &real_idx) in state.filtered_projects.iter().enumerate() {
+        item_starts.push(lines.len());
         let project = &state.projects[real_idx];
         let is_selected_or_active = if is_focused {
             display_pos == state.selected
@@ -59,13 +61,19 @@ pub(super) fn render_projects_sidebar(frame: &mut Frame, state: &AppState, area:
             style,
         )]);
         lines.extend(wrap_styled_line(&item_line, inner.width, 2));
-
-        if lines.len() as u16 >= inner.height {
-            break;
-        }
     }
 
-    frame.render_widget(Paragraph::new(lines), inner);
+    let scroll = if is_focused {
+        compute_scroll(&item_starts, state.selected, lines.len(), inner.height)
+    } else {
+        0
+    };
+    let visible: Vec<Line<'static>> = lines
+        .into_iter()
+        .skip(scroll)
+        .take(inner.height as usize)
+        .collect();
+    frame.render_widget(Paragraph::new(visible), inner);
 }
 
 pub(super) fn render_tasks_list(frame: &mut Frame, state: &AppState, area: Rect) {
@@ -102,7 +110,9 @@ pub(super) fn render_tasks_list(frame: &mut Frame, state: &AppState, area: Rect)
     }
 
     let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut item_starts: Vec<usize> = Vec::new();
     for (display_pos, &real_idx) in state.filtered_tasks.iter().enumerate() {
+        item_starts.push(lines.len());
         let item = &state.tasks[real_idx];
         let is_selected = is_focused && display_pos == state.selected;
         let prefix = if is_selected { "▶ " } else { "  " };
@@ -224,13 +234,19 @@ pub(super) fn render_tasks_list(frame: &mut Frame, state: &AppState, area: Rect)
             crate::app::TaskListItem::Subtask { .. } => 10,
         };
         lines.extend(wrap_styled_line(&line, inner.width, indent));
-
-        if lines.len() as u16 >= inner.height {
-            break;
-        }
     }
 
-    frame.render_widget(Paragraph::new(lines), inner);
+    let scroll = if is_focused {
+        compute_scroll(&item_starts, state.selected, lines.len(), inner.height)
+    } else {
+        0
+    };
+    let visible: Vec<Line<'static>> = lines
+        .into_iter()
+        .skip(scroll)
+        .take(inner.height as usize)
+        .collect();
+    frame.render_widget(Paragraph::new(visible), inner);
 }
 
 pub(super) fn render_active_list(frame: &mut Frame, state: &AppState, area: Rect) {
@@ -242,6 +258,27 @@ pub(super) fn render_active_list(frame: &mut Frame, state: &AppState, area: Rect
             render_tasks_list(frame, state, area);
         }
     }
+}
+
+/// Compute the vertical scroll offset (in rendered lines) so the selected item
+/// stays visible inside a viewport `height` lines tall. Returns the smallest
+/// offset that keeps the selected item's first line within `SCROLLOFF` lines of
+/// the top of the viewport (or the bottom of the list).
+fn compute_scroll(
+    item_starts: &[usize],
+    selected: usize,
+    total_lines: usize,
+    height: u16,
+) -> usize {
+    const SCROLLOFF: usize = 2;
+    let height = height as usize;
+    if height == 0 {
+        return 0;
+    }
+    let selected_line = item_starts.get(selected).copied().unwrap_or(0);
+    let max_scroll = total_lines.saturating_sub(height);
+    let target = selected_line.saturating_sub(SCROLLOFF.min(height.saturating_sub(1)));
+    target.min(max_scroll)
 }
 
 /// A single word together with the style it inherited from its source span.
@@ -629,5 +666,58 @@ mod tests {
             .filter(|&y| !inner_of(y).trim().is_empty())
             .collect();
         assert_eq!(content_rows, vec![1]);
+    }
+
+    #[test]
+    fn test_tasks_list_scrolls_to_keep_selection_visible() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+        for i in 0..20 {
+            engine
+                .create_task("proj", &format!("task_{:02}", i), "d", 1, None, None)
+                .unwrap();
+        }
+
+        let mut state = AppState::new(&engine).unwrap();
+        enter_project(&mut state, &engine, "proj");
+        state.selected = 19;
+
+        // Viewport is short (8 content rows): the last task must still be
+        // visible because the list scrolls to follow the selection.
+        let mut terminal = Terminal::new(TestBackend::new(60, 10)).unwrap();
+        let completed = terminal
+            .draw(|frame| render_tasks_list(frame, &state, frame.area()))
+            .unwrap();
+        let buffer = completed.buffer;
+        assert!(
+            row_of(buffer, "task_19").is_some(),
+            "selected task should be scrolled into view"
+        );
+        // The first tasks are scrolled out of view.
+        assert!(row_of(buffer, "task_00").is_none());
+    }
+
+    #[test]
+    fn test_projects_sidebar_scrolls_to_keep_selection_visible() {
+        let engine = Engine::open(":memory:").unwrap();
+        for i in 0..20 {
+            engine
+                .create_project(&format!("project_{:02}", i), "desc")
+                .unwrap();
+        }
+
+        let mut state = AppState::new(&engine).unwrap();
+        state.selected = 19;
+
+        let mut terminal = Terminal::new(TestBackend::new(60, 10)).unwrap();
+        let completed = terminal
+            .draw(|frame| render_projects_sidebar(frame, &state, frame.area()))
+            .unwrap();
+        let buffer = completed.buffer;
+        assert!(
+            row_of(buffer, "project_19").is_some(),
+            "selected project should be scrolled into view"
+        );
+        assert!(row_of(buffer, "project_00").is_none());
     }
 }

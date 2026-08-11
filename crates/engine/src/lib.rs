@@ -519,6 +519,66 @@ mod tests {
     }
 
     #[test]
+    fn test_subtask_ordering_done_last_then_by_due_date() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
+        let tomorrow = today + chrono::Days::new(1);
+
+        engine
+            .create_task("proj", "task1", "desc", 1, Some(tomorrow), None)
+            .unwrap();
+
+        // Create in a deliberately shuffled order: far-due, near-due, done.
+        engine
+            .create_subtask("proj", "task1", "far_due", Some(tomorrow))
+            .unwrap();
+        engine
+            .create_subtask("proj", "task1", "near_due", Some(today))
+            .unwrap();
+        let done_sub = engine
+            .create_subtask("proj", "task1", "done_sub", None)
+            .unwrap();
+        engine.toggle_subtask_done_by_id(done_sub.id).unwrap();
+        engine
+            .create_subtask("proj", "task1", "no_due", None)
+            .unwrap();
+
+        let list =
+            engine.get_subtasks_for_task(engine.get_task_by_name("proj", "task1").unwrap().id);
+        let subtasks = list.unwrap();
+        let names: Vec<String> = subtasks.iter().map(|s| s.name.clone()).collect();
+        // Incomplete first, ordered by due date (near first, no-due last);
+        // completed subtasks always at the very end.
+        assert_eq!(
+            names,
+            vec![
+                "near_due".to_string(),
+                "far_due".to_string(),
+                "no_due".to_string(),
+                "done_sub".to_string()
+            ]
+        );
+
+        let list = engine.list_subtasks("proj", "task1").unwrap();
+        let names: Vec<String> = list.iter().map(|s| s.name.clone()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "near_due".to_string(),
+                "far_due".to_string(),
+                "no_due".to_string(),
+                "done_sub".to_string()
+            ]
+        );
+    }
+
+    #[test]
     fn test_task_recurrence() {
         let engine = Engine::open(":memory:").unwrap();
         engine.create_project("proj", "desc").unwrap();

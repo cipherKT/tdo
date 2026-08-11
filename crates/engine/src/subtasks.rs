@@ -83,7 +83,7 @@ impl Engine {
     ) -> Result<Vec<Subtask>, StoreError> {
         let task = self.get_task_by_name(project_name, task_name)?;
         let mut stmt = self.conn.prepare(
-            "SELECT id, task_id, name, due_date, done, created_at, done_at, archived_at FROM subtasks WHERE task_id = ?1 AND archived_at IS NULL ORDER BY created_at ASC",
+            "SELECT id, task_id, name, due_date, done, created_at, done_at, archived_at FROM subtasks WHERE task_id = ?1 AND archived_at IS NULL ORDER BY done ASC, due_date ASC NULLS LAST, created_at ASC",
         )?;
         let rows = stmt.query_map([task.id], |row| {
             Ok(Subtask {
@@ -103,7 +103,7 @@ impl Engine {
 
     pub fn get_subtasks_for_task(&self, task_id: i64) -> Result<Vec<Subtask>, StoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, task_id, name, due_date, done, created_at, done_at, archived_at FROM subtasks WHERE task_id = ?1 AND archived_at IS NULL ORDER BY created_at ASC",
+            "SELECT id, task_id, name, due_date, done, created_at, done_at, archived_at FROM subtasks WHERE task_id = ?1 AND archived_at IS NULL ORDER BY done ASC, due_date ASC NULLS LAST, created_at ASC",
         )?;
         let rows = stmt.query_map([task_id], |row| {
             Ok(Subtask {
