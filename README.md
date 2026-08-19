@@ -1,6 +1,6 @@
 # tdo
 
-A terminal-native project and task manager built for Omarchy/Hyprland. Keyboard-driven, SQLite-backed, with a Waybar integration that surfaces your pending tasks for today.
+A terminal-native project and task manager built for Omarchy/Hyprland. Keyboard-driven, SQLite-backed, with a Quickshell bar widget and panel that surface your pending tasks for today.
 
 ## Features
 
@@ -11,14 +11,13 @@ A terminal-native project and task manager built for Omarchy/Hyprland. Keyboard-
 - **Smart date parsing** — use natural shortcuts (`today`, `tomorrow`, `mon`), relative offsets (`+3`, `+1w`, `+1m`), or day-of-month (`15`) with instant normalization
 - **Stats pane** — live task counts with proportional bars and a per-project breakdown
 - **Metadata pane** — description, tags, priority, due date, or parent task status details for the selected item
-- **Waybar integration** — shows your highest priority pending task for today, with a tooltip listing all of today's pending tasks, updating dynamically
+- **Omarchy/Quickshell integration** — a bar widget shows your pending task count for today, with a clickable panel listing today's tasks, inline mark-done checkboxes, and live updates
 - **Omarchy theme support** — reads `~/.config/omarchy/current/theme/colors.toml` and applies colors live
 
 ## Requirements
 
 - Rust toolchain (`rustup`)
-- `jq` (for the Waybar script)
-- Omarchy/Hyprland (optional — falls back to built-in defaults if theme file is absent)
+- Omarchy/Hyprland with Quickshell (optional — falls back to built-in defaults if theme file is absent)
 
 ## Install
 
@@ -34,30 +33,46 @@ cargo install --path crates/tdo
 tdo
 ```
 
-## Waybar integration
+## Omarchy/Quickshell integration
+
+Omarchy moved from Waybar to Quickshell, so the bar integration now ships as a plugin in [`cipher.tdo/`](cipher.tdo/) rather than a standalone Waybar script.
 
 ```bash
-# copy the script
-mkdir -p ~/.config/waybar/scripts
-cp task-list.sh ~/.config/waybar/scripts/task-list.sh
-chmod +x ~/.config/waybar/scripts/task-list.sh
+# copy the plugin into your Omarchy plugins directory
+cp -r cipher.tdo ~/.config/omarchy/plugins/cipher.tdo
 ```
 
-Add to your waybar config:
+Add the widget to the bar by editing `~/.config/omarchy/shell.json` — insert a `cipher.tdo` entry into the `right` section of `bar.layout`:
 
 ```json
-"modules-left": ["custom/omarchy", "hyprland/workspaces", "custom/tasks"],
-
-"custom/tasks": {
-    "exec": "~/.config/waybar/scripts/task-list.sh",
-    "return-type": "json",
-    "interval": 5,
-    "format": "󰄨  {}",
-    "tooltip": true
-}
+"right": [
+    {
+        "id": "omarchy.tray"
+    },
+    {
+        "id": "cipher.tdo"
+    },
+    {
+        "id": "omarchy.agents"
+    }
+]
 ```
 
-Reload waybar after saving.
+Restart Omarchy (or reload the shell) for the widget to appear.
+
+The plugin provides:
+
+- **Bar widget** (`Widget.qml`) — a bar button showing the number of pending tasks for today, refreshed every 5 seconds
+- **Panel** (`TodoPanel.qml`) — opens on click, lists today's tasks with clickable checkboxes to mark them done (via `tdo --mark-done`), and auto-refreshes
+- **Data helper** (`tdo-data.sh`) — a shell wrapper around `tdo --today` (override the binary with `TDO_BIN`)
+
+The plugin directory may lose execute permissions when copied, so make `tdo-data.sh` executable:
+
+```bash
+chmod +x ~/.config/omarchy/plugins/cipher.tdo/tdo-data.sh
+```
+
+Enable the plugin in the bar's right section — the entry points and capabilities are declared in `cipher.tdo/manifest.json` (`bar-widget` + `panel` kinds).
 
 ## Keybindings
 

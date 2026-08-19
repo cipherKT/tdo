@@ -346,13 +346,13 @@ mod tests {
         let yesterday = today - chrono::Days::new(1);
         let tomorrow = today + chrono::Days::new(1);
 
-        // 2. Future task -> list_today_tasks() is still empty because it's not due yet
+        // 2. Future task -> not returned
         engine
             .create_task("proj", "future", "d", 1, Some(tomorrow), None)
             .unwrap();
         assert!(engine.list_today_tasks().unwrap().is_empty());
 
-        // 3. Overdue task (priority 3) -> should be returned
+        // 3. Overdue pending task -> returned
         engine
             .create_task("proj", "overdue", "d", 3, Some(yesterday), None)
             .unwrap();
@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].task.name, "overdue");
 
-        // 4. Today task (priority 2) -> priority 2 is higher than 3 (priority ASC order)
+        // 4. Today task -> returned alongside overdue
         engine
             .create_task("proj", "today_p2", "d", 2, Some(today), None)
             .unwrap();
@@ -369,7 +369,7 @@ mod tests {
         assert_eq!(list[0].task.name, "today_p2");
         assert_eq!(list[1].task.name, "overdue");
 
-        // 5. Overdue task (priority 1) -> priority 1 is even higher, should be returned first
+        // 5. Overdue task (priority 1) -> returned first
         engine
             .create_task("proj", "overdue_p1", "d", 1, Some(yesterday), None)
             .unwrap();
@@ -379,12 +379,22 @@ mod tests {
         assert_eq!(list[1].task.name, "today_p2");
         assert_eq!(list[2].task.name, "overdue");
 
-        // 6. Complete the highest priority task -> next should be "today_p2"
+        // 6. Completing an OVERDUE task -> it disappears (overdue + done = gone)
         engine.toggle_done("proj", "overdue_p1").unwrap();
         let list = engine.list_today_tasks().unwrap();
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].task.name, "today_p2");
         assert_eq!(list[1].task.name, "overdue");
+
+        // 7. Completing a TODAY task -> it stays (today + done = persistent)
+        engine.toggle_done("proj", "today_p2").unwrap();
+        let list = engine.list_today_tasks().unwrap();
+        assert_eq!(list.len(), 2);
+        let names: Vec<&str> = list.iter().map(|t| t.task.name.as_str()).collect();
+        assert!(names.contains(&"today_p2")); // still present, just marked done
+        assert!(names.contains(&"overdue"));
+        let done = list.iter().find(|t| t.task.name == "today_p2").unwrap();
+        assert!(done.task.done);
     }
 
     #[test]

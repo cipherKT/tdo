@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "cipher.tdo",
+  "name": "TDO",
+  "version": "0.1.0",
+  "author": "cipher",
+  "description": "TDO task manager integration for Omarchy",
+  "kinds": [
+    "bar-widget",
+    "panel"
+  ],
+  "entryPoints": {
+    "barWidget": "Widget.qml",
+    "panel": "TodoPanel.qml"
+  },
+  "barWidget": {
+    "defaultSection": "right"
+  }
+}

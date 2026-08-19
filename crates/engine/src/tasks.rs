@@ -352,19 +352,23 @@ impl Engine {
             "SELECT t.id, t.project_id, t.name, t.description, t.priority, t.due_date, t.recurrence, t.done, t.created_at, t.deleted_at, t.done_at, t.archived_at, p.name as project_name
              FROM tasks t
              JOIN projects p ON t.project_id = p.id
-             WHERE t.done = FALSE
-               AND t.due_date IS NOT NULL
-               AND DATE(t.due_date) <= DATE('now', 'localtime')
+             WHERE t.due_date IS NOT NULL
                AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.archived_at IS NULL
+               AND (
+                 DATE(t.due_date) = DATE('now', 'localtime')
+                 OR (DATE(t.due_date) < DATE('now', 'localtime') AND t.done = FALSE)
+               )
              UNION ALL
              SELECT s.id, t.project_id, t.name || ' ↪ ' || s.name as name, '' as description, t.priority, s.due_date, NULL as recurrence, s.done, s.created_at, NULL as deleted_at, s.done_at, s.archived_at, p.name as project_name
              FROM subtasks s
              JOIN tasks t ON s.task_id = t.id
              JOIN projects p ON t.project_id = p.id
-             WHERE s.done = FALSE
-               AND s.due_date IS NOT NULL
-               AND DATE(s.due_date) <= DATE('now', 'localtime')
+             WHERE s.due_date IS NOT NULL
                AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND s.archived_at IS NULL AND t.archived_at IS NULL
+               AND (
+                 DATE(s.due_date) = DATE('now', 'localtime')
+                 OR (DATE(s.due_date) < DATE('now', 'localtime') AND s.done = FALSE)
+               )
              ORDER BY priority ASC, due_date ASC, name ASC",
         )?;
         let rows = stmt.query_map([], |row| {
