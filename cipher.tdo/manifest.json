@@ -4,7 +4,8 @@
   "name": "TDO",
   "version": "0.1.0",
   "author": "cipher",
-  "description": "TDO task manager integration for Omarchy",
+  "license": "MIT",
+  "description": "Today's tasks from tdo on your bar — open the panel and tick them done",
   "kinds": [
     "bar-widget",
     "panel"
@@ -14,6 +15,10 @@
     "panel": "TodoPanel.qml"
   },
   "barWidget": {
+    "displayName": "TDO Tasks",
+    "description": "Shows today's pending tdo task count; click to review and mark tasks done",
+    "category": "Time",
+    "allowMultiple": false,
     "defaultSection": "right"
   }
 }
