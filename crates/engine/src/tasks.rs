@@ -216,6 +216,13 @@ impl Engine {
                 if pending_count > 0 {
                     return Err(StoreError::PendingSubtasks(current_task.name.clone()));
                 }
+            } else if current_task.done {
+                // Un-completing a recurring task would leave two pending rows
+                // with the same (name, project), which the per-project unique
+                // name index forbids. The next-occurrence clone only exists
+                // because the task was completed, so remove it again when it
+                // is still in its generated form.
+                self.remove_regenerated_clone(&current_task)?;
             }
             sets.push("done = ?");
             params.push(Box::new(done));
@@ -245,10 +252,19 @@ impl Engine {
 
         params.push(Box::new(id));
 
-        let rows_affected = self.conn.execute(
-            &sql,
-            rusqlite::params_from_iter(params.iter().map(|p| p.as_ref())),
-        )?;
+        let rows_affected = self
+            .conn
+            .execute(
+                &sql,
+                rusqlite::params_from_iter(params.iter().map(|p| p.as_ref())),
+            )
+            .map_err(|e| {
+                if is_unique_name_violation(&e) {
+                    StoreError::TaskNameTaken(current_task.name.clone())
+                } else {
+                    StoreError::Db(e)
+                }
+            })?;
 
         if rows_affected == 0 {
             return Ok(None);
@@ -275,6 +291,48 @@ impl Engine {
     ) -> Result<Option<Task>, StoreError> {
         let task = self.get_task_by_name(project_name, task_name)?;
         self.modify_task_by_id(task.id, patch)
+    }
+
+    /// Deletes the next-occurrence clone that `handle_recurrence_clone`
+    /// generated when `task` was completed, but only while the clone still
+    /// looks exactly like it was generated (same name, project, description,
+    /// priority, due date and recurrence). Returns silently when there is
+    /// nothing to remove.
+    fn remove_regenerated_clone(&self, task: &Task) -> Result<(), StoreError> {
+        let Some(ref rec_str) = task.recurrence else {
+            return Ok(());
+        };
+        if rec_str.trim().is_empty() {
+            return Ok(());
+        }
+        let Some(recurrence) = crate::models::Recurrence::parse(rec_str) else {
+            return Err(StoreError::InvalidRecurrence(rec_str.clone()));
+        };
+
+        let base_date = task.due_date.unwrap_or_else(chrono::Utc::now);
+        let next_due = recurrence.next_date(base_date);
+
+        self.conn.execute(
+            "DELETE FROM tasks
+             WHERE project_id = ?1
+               AND name = ?2
+               AND done = FALSE
+               AND deleted_at IS NULL
+               AND archived_at IS NULL
+               AND due_date IS ?3
+               AND recurrence IS ?4
+               AND description IS ?5
+               AND priority = ?6",
+            rusqlite::params![
+                task.project_id,
+                task.name,
+                Some(next_due),
+                Some(rec_str.clone()),
+                task.description,
+                task.priority,
+            ],
+        )?;
+        Ok(())
     }
 
     fn handle_recurrence_clone(&self, task: &Task, rec_str: &str) -> Result<(), StoreError> {
@@ -648,4 +706,15 @@ impl Engine {
         )?;
         Ok(result > 0)
     }
+}
+
+/// True when the SQLite error is the per-project unique task-name index
+/// rejecting an update because another pending task already owns the name.
+fn is_unique_name_violation(err: &rusqlite::Error) -> bool {
+    matches!(
+        err,
+        rusqlite::Error::SqliteFailure(e, _)
+            if e.code == rusqlite::ErrorCode::ConstraintViolation
+                && (e.extended_code == 2067 || e.extended_code == 1555)
+    )
 }

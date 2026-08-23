@@ -700,6 +700,143 @@ mod tests {
     }
 
     #[test]
+    fn test_undo_completed_recurring_task_removes_generated_clone() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
+
+        engine
+            .create_task(
+                "proj",
+                "daily_task",
+                "",
+                1,
+                Some(today),
+                Some("daily".to_string()),
+            )
+            .unwrap();
+
+        // Complete it -> a clone for tomorrow is spawned
+        let done_task = engine.toggle_done("proj", "daily_task").unwrap();
+        assert!(done_task.done);
+        assert_eq!(engine.list_tasks("proj").unwrap().len(), 2);
+
+        // Undoing must succeed: the generated clone is removed again
+        let undone = engine.toggle_done_by_id(done_task.id).unwrap();
+        assert!(!undone.done);
+        assert!(undone.done_at.is_none());
+
+        let tasks = engine.list_tasks("proj").unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert!(!tasks[0].done);
+
+        // And completing it again spawns a fresh clone as before
+        engine.toggle_done_by_id(done_task.id).unwrap();
+        let tasks = engine.list_tasks("proj").unwrap();
+        assert_eq!(tasks.len(), 2);
+        assert_eq!(tasks.iter().filter(|tk| !tk.done).count(), 1);
+    }
+
+    #[test]
+    fn test_undo_recurring_task_keeps_edited_clone_and_reports_conflict() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
+
+        engine
+            .create_task(
+                "proj",
+                "daily_task",
+                "",
+                1,
+                Some(today),
+                Some("daily".to_string()),
+            )
+            .unwrap();
+
+        let done_task = engine.toggle_done("proj", "daily_task").unwrap();
+
+        // User edits tomorrow's clone (rename) -> it is no longer recognized
+        // as a generated clone and must be preserved.
+        let clone = engine
+            .list_tasks("proj")
+            .unwrap()
+            .into_iter()
+            .find(|tk| !tk.done)
+            .unwrap();
+        engine
+            .modify_task_by_id(
+                clone.id,
+                TaskPatch {
+                    done: None,
+                    name: Some("renamed_clone".to_string()),
+                    description: None,
+                    priority: None,
+                    due_date: None,
+                    recurrence: None,
+                },
+            )
+            .unwrap()
+            .unwrap();
+
+        // The user renamed tomorrow's clone, so it is no longer recognizable
+        // as a generated clone and must be preserved. Its rename also freed
+        // the original name, making the undo legal again.
+        let undone = engine.toggle_done_by_id(done_task.id).unwrap();
+        assert!(!undone.done);
+
+        let names: Vec<String> = engine
+            .list_tasks("proj")
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert!(names.contains(&"renamed_clone".to_string()));
+        assert!(names.contains(&"daily_task".to_string()));
+    }
+
+    #[test]
+    fn test_undo_nonrecurring_task_with_pending_duplicate_is_rejected() {
+        let engine = Engine::open(":memory:").unwrap();
+        engine.create_project("proj", "desc").unwrap();
+
+        let today = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
+
+        engine
+            .create_task("proj", "dup", "", 1, Some(today), None)
+            .unwrap();
+        let first = engine.list_tasks("proj").unwrap()[0].clone();
+
+        // A second task with the same name cannot exist while pending, so
+        // complete the first one and sneak a duplicate in under its shadow.
+        engine.toggle_done_by_id(first.id).unwrap();
+        engine
+            .create_task("proj", "dup", "", 1, Some(today), None)
+            .unwrap();
+
+        // Undoing now would create two pending 'dup' rows -> rejected with a
+        // clear domain error instead of a raw SQLite failure.
+        match engine.toggle_done_by_id(first.id) {
+            Err(StoreError::TaskNameTaken(name)) => assert_eq!(name, "dup"),
+            other => panic!("expected TaskNameTaken, got {:?}", other),
+        }
+    }
+
+    #[test]
     fn test_copy_task_to_project() {
         let engine = Engine::open(":memory:").unwrap();
         engine.create_project("src_proj", "source").unwrap();

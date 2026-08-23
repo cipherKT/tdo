@@ -5,7 +5,10 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(name = "tdo", about = "A terminal todo manager")]
 struct Args {
-    #[arg(long, help = "Print today's pending and done tasks as JSON (for QuickShell)")]
+    #[arg(
+        long,
+        help = "Print today's pending and done tasks as JSON (for QuickShell)"
+    )]
     today: bool,
 
     #[arg(
